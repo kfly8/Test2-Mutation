@@ -3,6 +3,7 @@ use Test2::V0;
 
 use Cwd qw(getcwd);
 use File::Temp ();
+use POSIX ();
 use Test2::Mutation;
 
 my $home   = getcwd();
@@ -56,18 +57,22 @@ subtest 'when it is told to stop' => sub {
     my sub wait_until ($seconds, $is_done) { for (1 .. 20 * $seconds) { return 1 if $is_done->(); select undef, undef, undef, 0.05 } return 0 }
 
     my %when = (
-        'without a mutation' => '1',
-        'in a mutant'        => 'My::f(1) != 2',
+        'without a mutation'              => ['1'],
+        'in a mutant'                     => ['My::f(1) != 2'],
+        'without a mutation, and ignored' => ['1', q($SIG{TERM} = 'IGNORE';)],
+        'in a mutant, and ignored'        => ['My::f(1) != 2', q($SIG{TERM} = 'IGNORE';)],
     );
     for my $when (sort keys %when) {
-        for my $signal (qw(INT TERM HUP)) {
+        my ($is_waiting, $before) = $when{$when}->@*;
+        for my $signal ($before ? 'TERM' : qw(INT TERM HUP)) {
             my $project = File::Temp->newdir;
             mkdir "$project/$_" or die $! for qw(lib t tmp);
             write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n");
             write_file("$project/t/my.t", <<~PERL);
                 use Test2::V0;
                 use My;
-                if ($when{$when}) {
+                @{[$before // '']}
+                if ($is_waiting) {
                     open my \$out, '>', 'new' or die;
                     print \$out join ' ', \$\$, getppid;
                     close \$out;
@@ -89,12 +94,13 @@ subtest 'when it is told to stop' => sub {
             }
             wait_until(20, sub { -e "$project/processes" }) or diag read_file("$project/output");
             kill $signal => $pid;
-            waitpid $pid, 0;
-            is $? & 127, { INT => 2, TERM => 15, HUP => 1 }->{$signal}, "SIG$signal $when: it ends by the signal";
+            # The test would take 30 seconds, and a mutant 5
+            my $status;
+            wait_until(4.5, sub { waitpid($pid, POSIX::WNOHANG) && defined($status = $?) }) or kill KILL => $pid;
+            is $status && $status & 127, { INT => 2, TERM => 15, HUP => 1 }->{$signal}, "SIG$signal $when: it ends by the signal";
 
             my @processes = grep { $_ != $$ } split / /, read_file("$project/processes");
-            # A mutant ends by itself after 5 seconds
-            ok wait_until(2, sub { !kill 0 => @processes }), 'and so does the test' or kill KILL => @processes;
+            ok wait_until(0.5, sub { !kill 0 => @processes }), 'and so does the test' or kill KILL => @processes;
             is [glob "$project/tmp/*"], [], 'no file is left';
         }
     }

@@ -6,6 +6,7 @@ use File::Find ();
 use File::Path ();
 use File::Spec ();
 use File::Temp ();
+use POSIX ();
 use Time::HiRes ();
 
 our $VERSION = "v0.0.1";
@@ -88,9 +89,9 @@ sub _run_test ($self, $test, $output, @options) {
     {
         # The test does not get a signal that is only for this process, and would go on
         my @stops = grep { ($SIG{$_} // '') ne 'IGNORE' } qw(INT TERM HUP);
-        local @SIG{@stops} = (sub ($name) { $signal = $name; kill $name => $pid if $pid }) x @stops;
+        local @SIG{@stops} = (sub ($name) { $signal = $name; _stop($pid, $name) if $pid }) x @stops;
         $pid = _start($output, $^X, @include, @options, $test);
-        kill $signal => $pid if $signal;
+        _stop($pid, $signal) if $signal;
         waitpid $pid, 0;
     }
     my $status = $?;
@@ -101,6 +102,19 @@ sub _run_test ($self, $test, $output, @options) {
     }
     my (undef, undef, @after) = times;
     return $status, $after[0] + $after[1] - $before[0] - $before[1];
+}
+
+# A test may need a moment to clean up, or not care about the signal. It is sent again before SIGKILL, as a
+# test that is waiting for a mutant ends the mutant then.
+sub _stop ($pid, $signal) {
+    for ([$signal, 3], [$signal, 0.2], ['KILL', 5]) {
+        my ($name, $seconds) = @$_;
+        kill $name => $pid;
+        for (1 .. 20 * $seconds) {
+            return if waitpid $pid, POSIX::WNOHANG;
+            Time::HiRes::sleep(0.05);
+        }
+    }
 }
 
 sub _start ($output, @command) {

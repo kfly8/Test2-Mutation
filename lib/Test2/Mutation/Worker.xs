@@ -49,6 +49,7 @@ static bool     is_mutant;
 static int      current;            /* in a mutant: what it does */
 static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
+static bool is_stopping;
 static char    *report_path;
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
 static peep_t   previous_peep;
@@ -367,7 +368,14 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     sigaction(SIGCHLD, &kept, NULL);
     for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
     setitimer(ITIMER_REAL, &alarm, NULL);
-    if (stopped_by) { const int signal = stopped_by; stopped_by = 0; raise(signal); }
+    if (stopped_by) {
+        const int signal = stopped_by;
+        stopped_by = 0;
+        raise(signal);
+        /* The test goes on, but whoever has sent it does not want more mutants */
+        is_stopping = TRUE;
+        report("error\tit went on after a signal to stop\n");
+    }
     RESTORE_ERRNO;
     return FALSE;
 }
@@ -385,7 +393,7 @@ static OP *pp_point(pTHX) {
         if (!is_mutant && point->count) report("elsewhere\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1));
         op->op_ppaddr = PL_ppaddr[point->type];
     }
-    else if (point->count) {
+    else if (point->count && !is_stopping) {
         if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
         for (choice = 0; choice < point->count; choice++) {
             if (point->choices[choice].done) continue;
