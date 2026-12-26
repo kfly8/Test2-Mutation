@@ -58,16 +58,17 @@ subtest 'when it is told to stop' => sub {
 
     my %when = (
         'without a mutation'              => ['1'],
-        'in a mutant'                     => ['My::f(1) != 2'],
+        'in a mutant'                     => ['!My::f(1)'],
         'without a mutation, and ignored' => ['1', q($SIG{TERM} = 'IGNORE';)],
-        'in a mutant, and ignored'        => ['My::f(1) != 2', q($SIG{TERM} = 'IGNORE';)],
+        'in a mutant, and ignored'        => ['!My::f(1)', q($SIG{TERM} = 'IGNORE';)],
+        'in a mutant, and blocked'        => ['!My::f(1)', q(use POSIX (); POSIX::sigprocmask(POSIX::SIG_BLOCK, POSIX::SigSet->new(POSIX::SIGTERM));)],
     );
     for my $when (sort keys %when) {
         my ($is_waiting, $before) = $when{$when}->@*;
         for my $signal ($before ? 'TERM' : qw(INT TERM HUP)) {
             my $project = File::Temp->newdir;
             mkdir "$project/$_" or die $! for qw(lib t tmp);
-            write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n");
+            write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
             write_file("$project/t/my.t", <<~PERL);
                 use Test2::V0;
                 use My;
@@ -88,6 +89,7 @@ subtest 'when it is told to stop' => sub {
                 chdir $project or die $!;
                 $ENV{PERL5LIB} = join ':', @inc;
                 $ENV{TMPDIR}   = "$project/tmp";
+                $SIG{$signal}  = 'DEFAULT';
                 open STDOUT, '>', "$project/output" or die $!;
                 open STDERR, '>&', \*STDOUT or die $!;
                 exec $^X, $script;
