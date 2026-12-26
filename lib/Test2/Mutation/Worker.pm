@@ -99,36 +99,41 @@ sub _in_mutant {
     $mutant = $$;
     _silence();
     return if !$INC{'Test2/API.pm'};
-    for my $hub (Test2::API::test2_stack()->all) {
+    my @hubs = Test2::API::test2_stack()->all;
+    _copy_ipc_files($_) for values %{ { map { $_ => $_ } grep { defined } map { $_->ipc } @hubs } };
+    for my $hub (@hubs) {
         next if $hub->isa('Test2::Hub::Interceptor');
         $hub->format(undef);
-        # The events of another process would be sent to the parent
-        $hub->{pid} = $$;
         # The first failure is enough, also in a process that the mutant starts
         $hub->listen(sub ($hub, $event, @) { _end(0) if $event->causes_fail }, inherit => 1);
     }
+}
+
+# The processes of a test tell each other what has happened through a directory. The parent still needs its
+# files. The copy is removed with the report.
+sub _copy_ipc_files ($driver) {
+    return if !$driver->isa('Test2::IPC::Driver::Files');
+    state $count = 0;
+    my $copy = "$report.ipc-$mutant-" . $count++;
+    mkdir $copy or die "$copy: $!";
+    for my $path (glob quotemeta($driver->tempdir) . '/*') {
+        open my $out, '>:raw', $copy . $path =~ s{.*(?=/)}{}sr or die "$copy: $!";
+        print $out _content($path);
+        close $out or die "$copy: $!";
+    }
+    $driver->{tempdir} = $copy;
 }
 
 # This one runs after those of the test, since it was compiled before
 END {
     if ($mutant) {
         return if $mutant != $$;    # what it starts may end when it wants to
-        my ($hub)  = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
-        my $plan   = $hub && $hub->plan;
-        my $status = $?;
-        # The test may look after its end itself
-        _end(!$status) if $hub && $hub->no_ending;
-        # Test2 has just done this in the process of the first assertion, and does nothing in another
-        if ($hub && Test2::API::test2_pid() != $$ && (my @callbacks = Test2::API::test2_list_exit_callbacks())) {
-            my $context = Test2::API::context(hub => $hub, level => 0);
-            my $result  = $status;
-            $_->($context, $status, \$result) for @callbacks;
-            $status = $result;
-            $context->release;    # which resets $?
-        }
-        # Without a hub it has ended before the first test
-        my $is_complete = defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count) && $hub->is_passing;
-        _end(!$status && $is_complete);
+        # Test2 has just set the exit status. It does not mind a test that ends before its plan, as long as
+        # none has failed. Without a hub it has ended before the first test.
+        my ($hub) = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
+        my $plan  = $hub && $hub->plan;
+        my $is_complete = $hub && $hub->no_ending || defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count);
+        _end(!$? && $is_complete);
     }
     elsif (defined $report && _is_parent() && -e $report && !($INC{'Test2/API.pm'} && Test2::API::test2_stack()->all)) {
         open my $out, '>>', $report;
