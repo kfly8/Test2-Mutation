@@ -21,13 +21,15 @@
 #  error "Test2::Mutation does not support a Perl built with PERL_RC_STACK"
 #endif
 
-enum { MAX_CHOICES = 3, KEPT_FDS = 1024 };
+enum { MAX_CHOICES = 3, KEPT_FDS = 1024, ENOUGH_VISITS = 100000 };
 
 /* What a mutation does. Otherwise it is the type of another op. */
 enum { NEGATE = -1, NEVER = -2 };
 
 /* What a mutant writes to its parent */
-enum { SURVIVED = 'S', FAILED = 'F' };
+enum { SURVIVED = 'S', FAILED = 'F', ENDLESS = 'E' };
+
+enum { UNKNOWN = -1 };
 
 typedef struct {
     OP  *op;
@@ -36,6 +38,11 @@ typedef struct {
     pid_t owner;                    /* the process that has compiled it */
     bool reached;
     int  count;                     /* of choices, 0 as long as they are not known */
+    /* Of a run without mutations: how often it is reached, and the last subtest that does. It is UNKNOWN
+     * when it is also reached outside of the subtests. While recording, a choice that makes a difference
+     * is "done". */
+    IV   visits;
+    int  last_subtest;
     struct { int what; bool done, blocked; } choices[MAX_CHOICES];
 } point_t;
 
@@ -50,6 +57,11 @@ static int      current;            /* in a mutant: what it does */
 static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
 static bool is_stopping;
+static bool is_recording;           /* the run without mutations */
+static int  subtest;                /* how many there were, without the ones inside of others */
+static bool is_in_subtest;
+static IV   visits_left;            /* in a mutant: until it is taken for endless, or UNKNOWN */
+static int  last_subtest;           /* in a mutant: the one after which nothing can change, or UNKNOWN */
 static char    *report_path;
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
 static peep_t   previous_peep;
@@ -69,6 +81,7 @@ static void add_point(OP *op) {
     Zero(point, 1, point_t);
     point->op = op; point->next = op->op_next; point->type = op->op_type;
     point->owner = getpid();
+    point->visits = point->last_subtest = UNKNOWN;
     if (point_count * 2 >= slot_count) {
         Size_t i;
         slot_count = slot_count ? slot_count * 2 : 1024;
@@ -170,10 +183,18 @@ static bool differs(pTHX_ const point_t *point, int what) {
     return TRUE;
 }
 
-/* In a child, the op in the place of a condition: the condition is changed, and not the op. */
-static OP *pp_condition(pTHX) {
-    const bool is_true = current == NEGATE ? !SvTRUE(*PL_stack_sp) : PL_op->op_type != OP_AND;
-    *PL_stack_sp = boolSV(is_true);
+static void tell(char verdict) {
+    while (write(verdict_end, &verdict, 1) < 0 && errno == EINTR) ;
+}
+
+/* The op that a mutant has changed. For a condition it is the operand, and not the op. */
+static OP *pp_mutated(pTHX) {
+    /* A loop that never ends is found by counting, long before the clock would */
+    if (visits_left != UNKNOWN && visits_left-- == 0) { tell(ENDLESS); _exit(1); }
+    if (current < 0) {
+        const bool is_true = current == NEGATE ? !SvTRUE(*PL_stack_sp) : PL_op->op_type != OP_AND;
+        *PL_stack_sp = boolSV(is_true);
+    }
     return PL_ppaddr[PL_op->op_type](aTHX);
 }
 
@@ -228,9 +249,12 @@ static void hide_process(pTHX) {
     magic->mg_virtual = &process_number;
 }
 
-static void become_mutant(pTHX_ OP *op, int what) {
+static void become_mutant(pTHX_ const point_t *point, int what) {
     struct itimerval limit;
+    OP *op = point->op;
     dSP;
+    visits_left  = point->visits == UNKNOWN ? UNKNOWN : ENOUGH_VISITS + 100 * point->visits;
+    last_subtest = point->last_subtest;
     is_mutant = TRUE;
     current = what;
     Zero(&limit, 1, struct itimerval);
@@ -246,8 +270,8 @@ static void become_mutant(pTHX_ OP *op, int what) {
     FREETMPS; LEAVE;
 
     PL_op = op;
-    if (what >= 0) { op->op_type = what; op->op_ppaddr = PL_ppaddr[what]; }
-    else op->op_ppaddr = pp_condition;
+    if (what >= 0) op->op_type = what;
+    op->op_ppaddr = pp_mutated;
 }
 
 static IV elapsed_since(const struct timeval *start) {
@@ -292,12 +316,13 @@ static const char *result_of(pid_t child, int pipe_end) {
         }
         if (ended == child) break;
         if (verdict == FAILED || stopped_by) { end_all(child); return "killed"; }
+        if (verdict == ENDLESS) { end_all(child); return "timeout"; }
         if (elapsed_since(&start) >= wall_limit) { end_all(child); return "timeout"; }
         if (is_closed || verdict) poll(NULL, 0, 1);
         else { wanted.revents = 0; poll(&wanted, 1, 50); }
     }
     kill(-child, SIGKILL); /* what it has started, and did not wait for */
-    if (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM) return "timeout";
+    if (verdict == ENDLESS || (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM)) return "timeout";
     return verdict == SURVIVED ? "survived" : "killed";
 }
 
@@ -354,7 +379,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
         for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
         sigprocmask(SIG_SETMASK, &kept_mask, NULL);
         RESTORE_ERRNO;
-        become_mutant(aTHX_ point->op, point->choices[choice].what);
+        become_mutant(aTHX_ point, point->choices[choice].what);
         RESTORE_ERRNO;
         return TRUE;
     }
@@ -401,6 +426,15 @@ static OP *pp_point(pTHX) {
     }
     else if (point->count && !is_stopping) {
         if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
+        if (is_recording) {
+            if (point->visits == UNKNOWN) { point->visits = 0; point->last_subtest = 0; }
+            point->visits++;
+            if (!is_in_subtest) point->last_subtest = UNKNOWN;
+            else if (point->last_subtest != UNKNOWN) point->last_subtest = subtest;
+            for (choice = 0; choice < point->count; choice++)
+                if (!point->choices[choice].done) point->choices[choice].done = differs(aTHX_ point, point->choices[choice].what);
+            return PL_ppaddr[point->type](aTHX);
+        }
         for (choice = 0; choice < point->count; choice++) {
             if (is_stopping || point->choices[choice].done) continue;
             if (!differs(aTHX_ point, point->choices[choice].what)) left++;
@@ -423,8 +457,9 @@ PROTOTYPES: DISABLE
 VERSIONCHECK: DISABLE
 
 void
-_setup(const char *path, IV cpu, IV wall)
+_setup(const char *path, IV cpu, IV wall, bool only_record)
   CODE:
+    is_recording = only_record;
     report_path = savepv(path);
     cpu_limit = cpu; wall_limit = wall;
     parent = getpid();
@@ -467,6 +502,48 @@ _aim(UV index, ...)
     }
     point->count = items - 1;
 
+void
+_expect(UV index, IV visits, int last)
+  CODE:
+    /* What the run without mutations has seen */
+    points[index].visits = visits; points[index].last_subtest = last;
+
+void
+_record()
+  CODE:
+    Size_t i;
+    int choice;
+    FILE *out = fopen(report_path, "a");
+    if (!out) croak("%s: %s", report_path, strerror(errno));
+    for (i = 0; i < point_count; i++) {
+        const point_t *point = &points[i];
+        if (point->owner != getpid() || !point->count || !point->reached) continue;
+        fprintf(out, "seen\t%d.%" UVuf "\t%" IVdf "\t%d", (int)point->owner, (UV)i, point->visits, point->last_subtest);
+        for (choice = 0; choice < point->count; choice++) fprintf(out, "\t%d", point->choices[choice].done);
+        fprintf(out, "\n");
+    }
+    fprintf(out, "end\n");
+    fclose(out);
+
+void
+_enter_subtest()
+  CODE:
+    subtest++;
+    is_in_subtest = TRUE;
+
+void
+_leave_subtest()
+  CODE:
+    is_in_subtest = FALSE;
+
+bool
+_is_over()
+  CODE:
+    /* Whether a mutant is after the last subtest that it can change */
+    RETVAL = is_mutant && last_subtest != UNKNOWN && !is_in_subtest && subtest >= last_subtest;
+  OUTPUT:
+    RETVAL
+
 bool
 _is_parent()
   CODE:
@@ -484,6 +561,5 @@ void
 _end(bool has_passed)
   CODE:
     /* Without the destructors that are left: what they remove is still used by the parent */
-    const char verdict = has_passed ? SURVIVED : FAILED;
-    while (write(verdict_end, &verdict, 1) < 0 && errno == EINTR) ;
+    tell(has_passed ? SURVIVED : FAILED);
     _exit(has_passed ? 0 : 1);

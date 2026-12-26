@@ -9,6 +9,8 @@ XSLoader::load();
 
 my %files;    # what "require" is given => the paths that it may be
 my %known;    # the mutations that an earlier test file has noticed
+my %seen;     # what the run without mutations has seen at each operator
+my $is_recording = 0;
 my $report;
 my $mutant = 0;    # its process
 
@@ -23,10 +25,13 @@ sub import ($class, $configuration = undef) {
         if    ($key eq 'file')   { push $files{ $values[0] }->@*, $values[1] }
         elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
         elsif ($key eq 'limits') { ($cpu, $wall) = @values }
+        elsif ($key eq 'seen')   { $seen{ $values[0] } = [@values[1, 2]] }
         elsif ($key eq 'report') { $report = $values[0] }
+        elsif ($key eq 'record') { $is_recording = 1 }
     }
     close $in;
-    _setup($report, $cpu, $wall);
+    _setup($report, $cpu // 0, $wall // 0, $is_recording);
+    _watch_subtests() if $INC{'Test2/API.pm'};
     _watch_require();
 }
 
@@ -37,7 +42,15 @@ sub _watch_require () {
     ${^HOOK}{require__before} = sub {
         my $after = $previous ? $previous->($_[0]) : undef;
         my $name  = $_[0];
-        return $after if $recording || exists $INC{$name} || $mutant;
+        return $after if exists $INC{$name} || $mutant;
+        if ($name eq 'Test2/API.pm') {
+            my $next = $after;
+            $after = sub {
+                _watch_subtests() if $INC{$name};
+                $next->(@_) if ref $next eq 'CODE';
+            };
+        }
+        return $after if $recording;
         # Also "./lib/Price.pm"
         return $after if !grep { $name eq $_ || $name =~ m{/\Q$_\E\z} } keys %files;
 
@@ -52,6 +65,27 @@ sub _watch_require () {
             $after->(@_) if ref $after eq 'CODE';
         };
     };
+}
+
+# Counts the subtests of the test file itself
+sub _watch_subtests () {
+    my $watched = 0;
+    Test2::API::test2_add_callback_pre_subtest(sub {
+        my ($hub, @others) = Test2::API::test2_stack()->all;
+        return if !$hub || @others;
+        $hub->listen(\&_on_event) if $watched != $hub;
+        $watched = $hub;
+        _end(1) if _is_over() && $mutant == $$;
+        _enter_subtest();
+    });
+}
+
+sub _on_event ($hub, $event, @) {
+    # Its name comes first. Any other event for the first hub means that the subtest has ended. A mutant goes
+    # on to the next one, as an exception may still follow.
+    return if $event->isa('Test2::Event::Note') || $event->causes_fail;
+    _end(1) if _is_over() && $mutant == $$;
+    _leave_subtest();
 }
 
 # The path to report for a file that was loaded. Another module of the same name, such as a mock in
@@ -88,7 +122,10 @@ sub _aim_all ($from, $addresses, $operators) {
             say $out join "\t", 'mutation', "$$." . ($from + $index), scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
             push @names, $known{$id} ? '' : $mutation->{op};
         }
-        _aim($from + $index, @names) if @names;
+        next if !@names;
+        _aim($from + $index, @names);
+        my $seen = $seen{ join ':', _path_of($operator->{file}), $operator->@{qw(line column)} };
+        _expect($from + $index, @$seen) if $seen;
     }
     close $out or die "$report: $!";
 }
@@ -135,9 +172,12 @@ END {
         my $is_complete = $hub && $hub->no_ending || defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count);
         _end(!$? && $is_complete);
     }
-    elsif (defined $report && _is_parent() && -e $report && !($INC{'Test2/API.pm'} && Test2::API::test2_stack()->all)) {
-        open my $out, '>>', $report;
-        say $out "error\tit does not use Test2 or Test::More, so its failures cannot be seen";
+    elsif (defined $report && _is_parent() && -e $report) {
+        if (!$INC{'Test2/API.pm'} || !Test2::API::test2_stack()->all) {
+            open my $out, '>>', $report;
+            say $out "error\tit does not use Test2 or Test::More, so its failures cannot be seen";
+        }
+        elsif ($is_recording) { _record() }
     }
 }
 

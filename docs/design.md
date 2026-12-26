@@ -10,11 +10,21 @@ So a mutant here is not a file. It is a process, forked from the test at the las
 
 ## A run
 
-`Test2::Mutation` runs each test file without any change first. A test that fails is left out, and the time
-it takes tells how long a mutant may compute. The quickest tests go first, as a mutant that one of them
+`Test2::Mutation` runs each test file with `-MTest2::Mutation::Worker`, without any change first. A test that
+fails is left out. This run records for each operator:
+
+- whether a change would make a difference. When there is nothing left to try, the test does not run again.
+- how often it is reached. A mutant that gets there 100 times as often, and 100000 times more, is taken for a loop
+  that never ends. StrykerJS counts, too.
+- the last subtest that reaches it, among the ones of the test file itself. A mutant that gets from there to the next
+  test has survived: the rest would do the same as without the change. This is what other tools do, too, when they only
+  run the test cases that cover a line. It is wrong when a subtest leaves something behind that another one looks at,
+  so there is `--exact`.
+
+The time it takes tells how long a mutant may compute. The quickest tests go first, as a mutant that one of them
 notices is not tried again.
 
-Then each test runs with `-MTest2::Mutation::Worker`:
+Then the tests run again, with mutants:
 
 1. The `require__before` hook of Perl 5.38 notices when the test loads one of the files. Meanwhile
    `B::SourceMap` records the operators, and `PL_peepp` shows each sub that is compiled.
@@ -54,8 +64,8 @@ Then each test runs with `-MTest2::Mutation::Worker`:
 - A comparison that is done twice gives its warnings twice, and calls the overloaded operators twice. So only
   defined numbers and strings are compared to know whether a change matters. For the others it forks at once.
 - Perl reuses the addresses of the ops that it frees. The last op at an address is the one that counts.
-- A loop that never ends uses the CPU, so `ITIMER_VIRTUAL` stops it: the clock of `alarm` belongs to the
-  test. For one that waits, the parent has a clock too.
+- A loop that never ends may not get to the changed operator again. It uses the CPU, so `ITIMER_VIRTUAL` stops it:
+  the clock of `alarm` belongs to the test. For one that waits, the parent has a clock too.
 
 ## How it is checked
 
@@ -63,6 +73,7 @@ Then each test runs with `-MTest2::Mutation::Worker`:
   same status.
 - `t/03_random.t` makes expressions at random, and computes for each mutant whether the test can notice.
 - `t/04_situations.t` has what may go wrong with processes, files, signals and modules loaded late.
+- `t/06_less_work.t` has what is left out to be quick, and what `--exact` finds then.
 - `author/compare.pl` does the same as the first one for any distribution.
 
 ## Not done yet
