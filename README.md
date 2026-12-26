@@ -67,6 +67,11 @@ The files are never written to. The places come from [B::SourceMap](https://meta
 
     The changed code has run, and no test has failed.
 
+- not tried
+
+    This code only runs in a process that the test has started, or while there is one. A failure would not be
+    seen in the first case, and the mutant could not wait for that process in the second.
+
 - not reached
 
     No test runs this code, inside of a sub.
@@ -89,8 +94,8 @@ try it by hand, write the parentheses.
 
 # HOW IT WORKS
 
-- 1. Each test file runs once, in one process. Perl compiles the code as usual, and
-[B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) tells where each operator of the source is among the ops.
+- 1. Each test file runs twice: once as it is, and once in the process that the mutants come from. There
+Perl compiles the code as usual, and [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) tells where each operator of the source is among the ops.
 - 2. When the test reaches an operator for which a change would make a difference, the process
 forks. As long as `>` and `>=` give the same, there is nothing to try.
 - 3. The child goes on with the other operator, from there to its first failure. The parent
@@ -101,13 +106,13 @@ waits, and goes on without the change.
 # LIMITATIONS
 
 - A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
-rest of the test. A test that needs them for itself may fail or give strange results.
+rest of the test. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
 - The tests have to use [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or anything else made with [Test2::API](https://metacpan.org/pod/Test2%3A%3AAPI).
 - Only the code inside of subs is changed, and not `BEGIN` blocks.
 - What [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) does not find is not changed, such as `!`, `++` and the code in a string `eval`.
 - Some mutants do the same as the original, for all that can be given to them. No test can kill
 these.
-- It needs `fork`, and does not work on Windows. It has not been tried with threads.
+- It needs `fork`, and does not work on Windows. Tests that start threads have not been tried.
 
 # INTERFACE
 
@@ -123,6 +128,7 @@ my $result = Test2::Mutation->new(
 
 $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
 $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
+$result->{unused};     # ['lib/Other.pm', ...], the files that no test loads
 ```
 
 # SEE ALSO

@@ -295,7 +295,7 @@ rest of the test. What it reads from a pipe or a socket is gone, and the test ma
 =item * Some mutants do the same as the original, for all that can be given to them. No test can kill
 these.
 
-=item * It needs C<fork>, and does not work on Windows. It has not been tried with threads.
+=item * It needs C<fork>, and does not work on Windows. Tests that start threads have not been tried.
 
 =back
 
