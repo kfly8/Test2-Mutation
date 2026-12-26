@@ -1,0 +1,90 @@
+#!/usr/bin/env perl
+use v5.38;
+use Getopt::Long qw(:config no_auto_abbrev bundling);
+use Pod::Usage;
+use Test2::Mutation;
+
+my (@include, @tests);
+GetOptions(
+    'I|include=s' => \@include,
+    'b|blib'      => sub { push @include, 'blib/lib', 'blib/arch' },
+    't|test=s'    => \@tests,
+    'v|verbose'   => \my $verbose,
+    'version'     => \my $version,
+    'h|help'      => \my $help,
+) or pod2usage(2);
+pod2usage(-exitval => 0, -verbose => 1) if $help;
+if ($version) { say "test2-mutation $Test2::Mutation::VERSION"; exit 0 }
+
+my $result = eval {
+    Test2::Mutation->new(
+        (@include ? (include => \@include) : ()),
+        (@ARGV    ? (files   => \@ARGV)    : ()),
+        (@tests   ? (tests   => \@tests)   : ()),
+    )->run;
+} or do { print STDERR "test2-mutation: $@"; exit 2 };
+
+my %source;
+for my $mutant ($result->{mutants}->@*) {
+    next if !$verbose && $mutant->{status} =~ /\A(?:killed|timeout)\z/;
+    my $lines = $source{ $mutant->{path} } //= do { open my $in, '<', $mutant->{path} or die "$mutant->{path}: $!"; [<$in>] };
+    say Test2::Mutation->format_mutant($mutant, $lines->[ $mutant->{line} - 1 ]);
+}
+print Test2::Mutation->format_summary($result->{mutants});
+for my $broken ($result->{broken}->@*) {
+    my @lines = split /^/, $broken->{output};
+    splice @lines, 0, -10 if @lines > 10;
+    print STDERR "\n$broken->{test}: $broken->{reason}\n", map { "    $_" } @lines;
+}
+
+exit($result->{broken}->@* ? 2 : (grep { $_->{status} !~ /\A(?:killed|timeout)\z/ } $result->{mutants}->@*) ? 1 : 0);
+
+__END__
+
+=encoding utf-8
+
+=head1 NAME
+
+test2-mutation - Find what the tests do not notice
+
+=head1 SYNOPSIS
+
+    test2-mutation [options] [files]
+
+    test2-mutation
+    test2-mutation lib/Price.pm
+    test2-mutation -t t/price.t lib/Price.pm
+
+=head1 OPTIONS
+
+=over 4
+
+=item files
+
+The modules to change. By default, all of F<lib>.
+
+=item -t, --test FILE
+
+A test to run, by default all of F<t>. Can be repeated.
+
+=item -I, --include DIRECTORY
+
+Where the modules are, by default F<lib>. Can be repeated.
+
+=item -b, --blib
+
+The same as C<-I blib/lib -I blib/arch>, for a module in XS.
+
+=item -v, --verbose
+
+Also shows the mutants that the tests have noticed.
+
+=item --version, -h, --help
+
+=back
+
+=head1 EXIT STATUS
+
+0 when the tests notice all the mutants, 1 when they do not, and 2 when a test could not be used.
+
+=cut

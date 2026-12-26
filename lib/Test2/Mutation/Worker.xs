@@ -1,0 +1,343 @@
+/*
+ * Changes ops in memory, and forks where a change first makes a difference.
+ *
+ * Each op that can be changed is a point. Its op_ppaddr is replaced by pp_point, which behaves as
+ * the op itself, until it is reached with operands for which a mutation gives another result. Then
+ * the process forks: the child goes on with the mutation, up to the end of the test file, and its
+ * exit status tells whether a test has noticed. Meanwhile the parent waits. Then it goes on without
+ * the mutation.
+ *
+ * docs/design.md tells more.
+ */
+#define PERL_NO_GET_CONTEXT
+#include "EXTERN.h"
+#include "perl.h"
+#include "XSUB.h"
+
+#include <poll.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+
+#ifdef PERL_RC_STACK
+#  error "Test2::Mutation does not support a Perl built with PERL_RC_STACK"
+#endif
+
+enum { MAX_CHOICES = 3, KEPT_FDS = 64 };
+
+/* What a mutation does. Otherwise it is the type of another op. */
+enum { NEGATE = -1, NEVER = -2 };
+
+typedef struct {
+    OP  *op;
+    OP  *next;                      /* op_next, before the optimizer */
+    U16  type;
+    bool reached;
+    int  count;                     /* of choices, 0 as long as they are not known */
+    struct { int what; bool done; } choices[MAX_CHOICES];
+} point_t;
+
+static point_t *points;
+static Size_t   point_count, point_room;
+static UV      *slots;              /* from the address of an op to the last point there, plus 1 */
+static UV       slot_count;
+static bool     collecting;
+static pid_t    parent;             /* the process of the test file */
+static int      current;            /* in a mutant: what it does */
+static char    *report_path;
+static IV       cpu_limit, wall_limit;  /* in milliseconds */
+static peep_t   previous_peep;
+
+/* ---- Points ---- */
+
+static UV *slot_of(const OP *op) {
+    UV i = (UV)(((PTR2UV(op) >> 3) * UINT64_C(11400714819323198485)) >> 32) & (slot_count - 1);
+    while (slots[i] && points[slots[i] - 1].op != op) i = (i + 1) & (slot_count - 1);
+    return &slots[i];
+}
+
+static void add_point(OP *op) {
+    point_t *point;
+    if (point_count == point_room) { point_room = point_room ? point_room * 2 : 256; Renew(points, point_room, point_t); }
+    point = &points[point_count++];
+    Zero(point, 1, point_t);
+    point->op = op; point->next = op->op_next; point->type = op->op_type;
+    if (point_count * 2 >= slot_count) {
+        Size_t i;
+        slot_count = slot_count ? slot_count * 2 : 1024;
+        Safefree(slots); Newxz(slots, slot_count, UV);
+        for (i = 0; i < point_count; i++) *slot_of(points[i].op) = i + 1;
+    }
+    /* Perl may have freed an op of the same address: the last one counts */
+    else *slot_of(op) = point_count;
+}
+
+static bool is_comparison(int type) {
+    switch (type) {
+        case OP_EQ: case OP_NE: case OP_LT: case OP_LE: case OP_GT: case OP_GE:
+        case OP_I_EQ: case OP_I_NE: case OP_I_LT: case OP_I_LE: case OP_I_GT: case OP_I_GE:
+        case OP_SEQ: case OP_SNE: case OP_SLT: case OP_SLE: case OP_SGT: case OP_SGE: return TRUE;
+    }
+    return FALSE;
+}
+
+static bool is_logic(int type) { return type == OP_AND || type == OP_OR || type == OP_DOR; }
+
+static bool can_change(int type) {
+    switch (type) {
+        case OP_ADD: case OP_SUBTRACT: case OP_MULTIPLY: case OP_DIVIDE: case OP_MODULO: case OP_POW:
+        case OP_I_ADD: case OP_I_SUBTRACT: case OP_I_MULTIPLY: case OP_I_DIVIDE: case OP_I_MODULO:
+        case OP_ANDASSIGN: case OP_ORASSIGN: case OP_DORASSIGN: case OP_COND_EXPR: return TRUE;
+    }
+    return is_comparison(type) || is_logic(type);
+}
+
+static void collect(pTHX_ OP *op) {
+    if (can_change(op->op_type)) add_point(op);
+    if (op->op_flags & OPf_KIDS) { OP *kid; for (kid = cUNOPx(op)->op_first; kid; kid = OpSIBLING(kid)) collect(aTHX_ kid); }
+}
+
+static OP *pp_point(pTHX);
+
+/* Perl calls this for each sub, once it is compiled and linked. */
+static void on_peep(pTHX_ OP *start) {
+    const Size_t from = point_count;
+    Size_t i;
+    /* BEGIN and use run at once and are gone */
+    if (start && collecting && !(PL_compcv && CvSPECIAL(PL_compcv))) {
+        OP *root = start, *up;
+        while ((up = op_parent(root))) root = up;
+        if (root->op_type == OP_LEAVESUB || root->op_type == OP_LEAVESUBLV) collect(aTHX_ root);
+    }
+    previous_peep(aTHX_ start);
+    for (i = from; i < point_count; i++) {
+        point_t *point = &points[i];
+        if (point->op->op_type != point->type) continue; /* optimized away */
+        /* In "$x && $y || $z" the optimizer lets a false $x jump over the "||", which is only right as
+         * long as nobody changes it. */
+        if (is_logic(point->type)) point->op->op_next = point->next;
+        point->op->op_ppaddr = pp_point;
+    }
+}
+
+/* ---- Running ---- */
+
+static void report(const char *format, ...) {
+    va_list arguments;
+    FILE *out = fopen(report_path, "a");
+    if (!out) return;
+    va_start(arguments, format);
+    vfprintf(out, format, arguments);
+    va_end(arguments);
+    fclose(out);
+}
+
+/* Numbers and strings can be compared twice. Objects cannot, nor what gives a warning. */
+static bool is_plain(pTHX_ SV *sv, bool as_number) {
+    if (!SvOK(sv) || SvROK(sv) || SvGMAGICAL(sv)) return FALSE;
+    return !as_number || SvNIOK(sv) || looks_like_number(sv);
+}
+
+static bool compare(pTHX_ OP *op, int type, SV **sp, SV *left, SV *right) {
+    bool result;
+    const U16 kept = op->op_type;
+    op->op_type = type;
+    PL_stack_sp = sp; sp[-1] = left; sp[0] = right;
+    PL_ppaddr[type](aTHX);
+    result = SvTRUE(*PL_stack_sp);
+    op->op_type = kept;
+    PL_stack_sp = sp; sp[-1] = left; sp[0] = right;
+    return result;
+}
+
+/* Whether the mutation makes a difference, now that the op is about to run */
+static bool differs(pTHX_ const point_t *point, int what) {
+    SV **sp = PL_stack_sp;
+    if (what == NEVER) return cBOOL(SvTRUE(*sp)) == (point->type == OP_AND);
+    if (what >= 0 && is_comparison(point->type)) {
+        SV *left = sp[-1], *right = sp[0];
+        const bool as_number = point->type < OP_SLT || point->type > OP_SNE;
+        if (!is_plain(aTHX_ left, as_number) || !is_plain(aTHX_ right, as_number)) return TRUE;
+        return compare(aTHX_ point->op, what, sp, left, right) != compare(aTHX_ point->op, point->type, sp, left, right);
+    }
+    return TRUE;
+}
+
+/* In a child, the op in the place of a condition: the condition is changed, and not the op. */
+static OP *pp_condition(pTHX) {
+    const bool is_true = current == NEGATE ? !SvTRUE(*PL_stack_sp) : PL_op->op_type != OP_AND;
+    *PL_stack_sp = boolSV(is_true);
+    return PL_ppaddr[PL_op->op_type](aTHX);
+}
+
+static void become_mutant(pTHX_ OP *op, int what) {
+    struct itimerval limit;
+    dSP;
+    current = what;
+    Zero(&limit, 1, struct itimerval);
+    limit.it_value.tv_sec = cpu_limit / 1000; limit.it_value.tv_usec = (cpu_limit % 1000) * 1000;
+    setitimer(ITIMER_VIRTUAL, &limit, NULL); /* not the clock of alarm, which the tests may use */
+
+    ENTER; SAVETMPS;
+    PUSHSTACKi(PERLSI_REQUIRE);
+    PUSHMARK(SP); PUTBACK;
+    call_pv("Test2::Mutation::Worker::_in_mutant", G_VOID | G_DISCARD | G_NOARGS);
+    SPAGAIN; POPSTACK;
+    FREETMPS; LEAVE;
+
+    PL_op = op;
+    if (what >= 0) { op->op_type = what; op->op_ppaddr = PL_ppaddr[what]; }
+    else op->op_ppaddr = pp_condition;
+}
+
+/* Waits for the child: it closes its end of the pipe when it ends. */
+static const char *result_of(pid_t child, int pipe_end) {
+    struct pollfd wanted;
+    struct timeval start, now;
+    IV left = wall_limit;
+    int status = 0;
+    bool stopped = FALSE;
+    wanted.fd = pipe_end; wanted.events = POLLIN;
+    gettimeofday(&start, NULL);
+    while (poll(&wanted, 1, (int)left) < 0 && errno == EINTR) {
+        gettimeofday(&now, NULL);
+        left = wall_limit - ((now.tv_sec - start.tv_sec) * 1000 + (now.tv_usec - start.tv_usec) / 1000);
+        if (left < 0) left = 0;
+    }
+    if (!wanted.revents) { stopped = TRUE; kill(child, SIGKILL); }
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) ;
+    if (stopped || (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM)) return "timeout";
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? "survived" : "killed";
+}
+
+/* Returns TRUE in the child */
+static bool try_mutation(pTHX_ point_t *point, int choice) {
+    const Size_t index = point - points;
+    off_t places[KEPT_FDS];
+    struct sigaction kept, normal;
+    int ends[2], fd;
+    pid_t child;
+    dSAVE_ERRNO;
+
+    point->choices[choice].done = TRUE;
+    PERL_FLUSHALL_FOR_CHILD;
+    /* The child shares the position of the open files, and may read them */
+    for (fd = 0; fd < KEPT_FDS; fd++) places[fd] = lseek(fd, 0, SEEK_CUR);
+    /* The test may have its own idea of what to do when a child ends */
+    Zero(&normal, 1, struct sigaction);
+    normal.sa_handler = SIG_DFL; sigemptyset(&normal.sa_mask);
+    if (pipe(ends) != 0) { report("error\tpipe: %s\n", strerror(errno)); return FALSE; }
+    sigaction(SIGCHLD, &normal, &kept);
+
+    child = fork();
+    if (child == 0) {
+        close(ends[0]);
+        fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+        sigaction(SIGCHLD, &kept, NULL);
+        RESTORE_ERRNO;
+        become_mutant(aTHX_ point->op, point->choices[choice].what);
+        RESTORE_ERRNO;
+        return TRUE;
+    }
+    close(ends[1]);
+    if (child < 0) report("error\tfork: %s\n", strerror(errno));
+    else {
+        const char *status = result_of(child, ends[0]);
+        report("status\t%" UVuf "\t%d\t%s\n", (UV)index, choice, status);
+        for (fd = 0; fd < KEPT_FDS; fd++) if (fd != ends[0] && places[fd] >= 0) lseek(fd, places[fd], SEEK_SET);
+    }
+    close(ends[0]);
+    sigaction(SIGCHLD, &kept, NULL);
+    RESTORE_ERRNO;
+    return FALSE;
+}
+
+static OP *pp_point(pTHX) {
+    OP *op = PL_op;
+    const UV index = *slot_of(op);
+    point_t *point;
+    int choice, left = 0;
+    if (!index) croak("Test2::Mutation: an op without a point");
+    point = &points[index - 1];
+
+    /* In a mutant, and in a process that the test itself has started */
+    if (getpid() != parent) op->op_ppaddr = PL_ppaddr[point->type];
+    else if (point->count) {
+        if (!point->reached) { point->reached = TRUE; report("reached\t%" UVuf "\n", (UV)(index - 1)); }
+        for (choice = 0; choice < point->count; choice++) {
+            if (point->choices[choice].done) continue;
+            if (differs(aTHX_ point, point->choices[choice].what)) { if (try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX); }
+            else left++;
+        }
+        if (!left) op->op_ppaddr = PL_ppaddr[point->type];
+    }
+    /* As long as the choices are not known, the op stays as it is */
+    return PL_ppaddr[point->type](aTHX);
+}
+
+MODULE = Test2::Mutation::Worker  PACKAGE = Test2::Mutation::Worker
+
+PROTOTYPES: DISABLE
+VERSIONCHECK: DISABLE
+
+void
+_setup(const char *path, IV cpu, IV wall)
+  CODE:
+    report_path = savepv(path);
+    cpu_limit = cpu; wall_limit = wall;
+    parent = getpid();
+    previous_peep = PL_peepp; PL_peepp = on_peep;
+
+UV
+_collect()
+  CODE:
+    collecting = TRUE;
+    RETVAL = point_count;
+  OUTPUT:
+    RETVAL
+
+void
+_collected(UV from)
+  PPCODE:
+    /* The addresses of the points since then */
+    collecting = FALSE;
+    EXTEND(SP, (SSize_t)(point_count - from));
+    for (; from < point_count; from++) mPUSHu(PTR2UV(points[from].op));
+
+void
+_aim(UV index, ...)
+  CODE:
+    /* What the mutations of a point do: the name of an op, "negate" or "never" */
+    point_t *point = &points[index];
+    int i;
+    if (items - 1 > MAX_CHOICES) croak("Too many mutations");
+    for (i = 0; i < items - 1; i++) {
+        const char *name = SvPV_nolen(ST(i + 1));
+        int what = NEGATE;
+        /* An empty one was noticed by an earlier test */
+        point->choices[i].done = !*name;
+        if (strEQ(name, "never")) what = NEVER;
+        else if (*name && strNE(name, "negate")) {
+            for (what = 0; what < MAXO && strNE(PL_op_name[what], name); what++) ;
+            if (what == MAXO) croak("No op is called %s", name);
+        }
+        point->choices[i].what = what;
+    }
+    point->count = items - 1;
+
+bool
+_is_parent()
+  CODE:
+    RETVAL = getpid() == parent;
+  OUTPUT:
+    RETVAL
+
+void
+_silence()
+  CODE:
+    int fd = PerlLIO_open("/dev/null", O_RDWR);
+    if (fd >= 0) { PerlLIO_dup2(fd, 1); PerlLIO_dup2(fd, 2); if (fd > 2) PerlLIO_close(fd); }
+
+void
+_exit(int status)
+  CODE:
+    _exit(status);

@@ -1,0 +1,117 @@
+package Test2::Mutation::Worker;
+use v5.38;
+
+use B::SourceMap;
+use Test2::Mutation::Mutators qw(mutations_of);
+require XSLoader;
+
+XSLoader::load();
+
+my %files;    # what "require" is given => the path to report
+my %known;    # the mutations that an earlier test file has noticed
+my $report;
+
+# perl -MTest2::Mutation::Worker=CONFIGURATION test.t
+sub import ($class, $configuration = undef) {
+    return if !defined $configuration;
+    my ($cpu, $wall);
+    open my $in, '<', $configuration or die "$configuration: $!";
+    while (my $line = <$in>) {
+        chomp $line;
+        my ($key, @values) = split /\t/, $line;
+        if    ($key eq 'file')   { $files{ $values[0] } = $values[1] }
+        elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
+        elsif ($key eq 'limits') { ($cpu, $wall) = @values }
+        elsif ($key eq 'report') { $report = $values[0] }
+    }
+    close $in;
+    _setup($report, $cpu, $wall);
+    _watch_require();
+}
+
+# The test loads the modules itself, when it wants to, so that nothing changes for it
+sub _watch_require () {
+    my $previous = ${^HOOK}{require__before};
+    my $recording = 0;
+    ${^HOOK}{require__before} = sub {
+        my $after = $previous ? $previous->($_[0]) : undef;
+        my $name  = $_[0];
+        return $after if $recording || !$files{$name} || exists $INC{$name} || !_is_parent();
+
+        $recording = 1;
+        my $from = _collect();
+        B::SourceMap->start(keys %files);
+        return sub {
+            my @addresses = _collected($from);
+            my $operators = B::SourceMap->stop;
+            $recording = 0;
+            _aim_all($from, \@addresses, $operators);
+            $after->(@_) if ref $after eq 'CODE';
+        };
+    };
+}
+
+sub _aim_all ($from, $addresses, $operators) {
+    my %path_of     = map { defined $INC{$_} ? ($INC{$_} => $files{$_}) : () } keys %files;
+    my %operator_at = map { $_->{address} => $_ } grep { !$_->{unknown} && $path_of{ $_->{file} } } @$operators;
+
+    open my $out, '>>', $report or die "$report: $!";
+    # From the last one, as the ops of one that is gone may have had the same address
+    for my $index (reverse 0 .. $#$addresses) {
+        my $operator = delete $operator_at{ $addresses->[$index] } // next;
+        my @names;
+        for my $mutation (mutations_of($operator)) {
+            my $path = $path_of{ $operator->{file} };
+            my $id   = join ':', $path, $operator->@{qw(line column)}, $mutation->{text};
+            say $out join "\t", 'mutation', $from + $index, scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
+            push @names, $known{$id} ? '' : $mutation->{op};
+        }
+        _aim($from + $index, @names) if @names;
+    }
+    close $out or die "$report: $!";
+}
+
+# ---- In a mutant ----
+
+my $is_mutant;
+
+sub _in_mutant {
+    $is_mutant = 1;
+    _silence();
+    return if !$INC{'Test2/API.pm'};
+    for my $hub (Test2::API::test2_stack()->all) {
+        next if $hub->isa('Test2::Hub::Interceptor');
+        $hub->format(undef);
+        # The events of another process would be sent to the parent
+        $hub->{pid} = $$;
+        # The first failure is enough
+        $hub->listen(sub ($hub, $event, @) { _exit(1) if $event->causes_fail }, inherit => 1);
+    }
+}
+
+# This one runs after those of the test, since it was compiled before
+END {
+    if ($is_mutant) {
+        # Test2 leaves the exit status alone in a process that did not load it
+        my ($hub) = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
+        my $plan = $hub && $hub->plan;
+        my $is_complete = !$hub || (defined $plan && ($plan =~ /\A[0-9]+\z/ ? $plan == $hub->count : 1) && $hub->is_passing);
+        # Without the destructors that are left: what they remove is still used by the parent
+        _exit($? || !$is_complete ? 1 : 0);
+    }
+}
+
+1;
+__END__
+
+=encoding utf-8
+
+=head1 NAME
+
+Test2::Mutation::Worker - Runs one test file with mutations
+
+=head1 DESCRIPTION
+
+Loaded by L<Test2::Mutation> in the process of each test file. Not to be used directly.
+
+=cut
