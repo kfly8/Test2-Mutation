@@ -1,9 +1,12 @@
 package Test2::Mutation;
 use v5.38;
 
+use File::Basename ();
 use File::Find ();
+use File::Path ();
 use File::Spec ();
 use File::Temp ();
+use POSIX ();
 use Time::HiRes ();
 
 our $VERSION = "v0.0.1";
@@ -82,18 +85,49 @@ sub _run_test ($self, $test, $output, @options) {
     # A module that is not installed, such as this one, may come from PERL5LIB or -I
     my @include = map { "-I$_" } $self->{include}->@*, grep { !ref } @INC;
     my (undef, undef, @before) = times;
+    my ($pid, $signal);
+    {
+        # The test does not get a signal that is only for this process, and would go on
+        my @stops = grep { ($SIG{$_} // '') ne 'IGNORE' } qw(INT TERM HUP);
+        local @SIG{@stops} = (sub ($name) { $signal = $name; _stop($pid, $name) if $pid }) x @stops;
+        $pid = _start($output, $^X, @include, @options, $test);
+        _stop($pid, $signal) if $signal;
+        waitpid $pid, 0;
+    }
+    my $status = $?;
+    if ($signal) {
+        File::Path::remove_tree(File::Basename::dirname($output));
+        kill $signal => $$;
+        die "stopped by SIG$signal\n";
+    }
+    my (undef, undef, @after) = times;
+    return $status, $after[0] + $after[1] - $before[0] - $before[1];
+}
+
+# A test may need a moment to clean up, or not care about the signal. It is sent again before SIGKILL, as a
+# test that is waiting for a mutant ends the mutant then.
+sub _stop ($pid, $signal) {
+    for ([$signal, 3], [$signal, 0.2], ['KILL', 5]) {
+        my ($name, $seconds) = @$_;
+        kill $name => $pid;
+        for (1 .. 20 * $seconds) {
+            return if waitpid $pid, POSIX::WNOHANG;
+            Time::HiRes::sleep(0.05);
+        }
+    }
+}
+
+sub _start ($output, @command) {
     my $pid = fork // die "fork: $!";
     if (!$pid) {
+        local @SIG{qw(INT TERM HUP)} = map { ($SIG{$_} // '') eq 'IGNORE' ? 'IGNORE' : 'DEFAULT' } qw(INT TERM HUP);
         open STDIN,  '<',  '/dev/null';
         open STDOUT, '>',  $output;
         open STDERR, '>&', \*STDOUT;
-        exec $^X, @include, @options, $test;
+        exec @command;
         exit 127;
     }
-    waitpid $pid, 0;
-    my $status = $?;
-    my (undef, undef, @after) = times;
-    return $status, $after[0] + $after[1] - $before[0] - $before[1];
+    return $pid;
 }
 
 sub _read_file ($path) {

@@ -49,6 +49,7 @@ static bool     is_mutant;
 static int      current;            /* in a mutant: what it does */
 static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
+static bool is_stopping;
 static char    *report_path;
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
 static peep_t   previous_peep;
@@ -317,6 +318,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     static const int stops[] = { SIGINT, SIGTERM, SIGHUP };
     struct sigaction kept, kept_stops[C_ARRAY_LENGTH(stops)], normal, stop;
     struct itimerval alarm, no_alarm;
+    sigset_t stop_mask, kept_mask;
     int ends[2], fd, i;
     pid_t child;
     dSAVE_ERRNO;
@@ -337,7 +339,10 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     Zero(&stop, 1, struct sigaction);
     stop.sa_handler = on_stop; sigemptyset(&stop.sa_mask);
     sigaction(SIGCHLD, &normal, &kept);
-    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &stop, &kept_stops[i]);
+    sigemptyset(&stop_mask);
+    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) { sigaction(stops[i], &stop, &kept_stops[i]); sigaddset(&stop_mask, stops[i]); }
+    /* The test may have blocked them */
+    sigprocmask(SIG_UNBLOCK, &stop_mask, &kept_mask);
 
     child = fork();
     if (child == 0) {
@@ -347,6 +352,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
         setitimer(ITIMER_REAL, &alarm, NULL);
         sigaction(SIGCHLD, &kept, NULL);
         for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
+        sigprocmask(SIG_SETMASK, &kept_mask, NULL);
         RESTORE_ERRNO;
         become_mutant(aTHX_ point->op, point->choices[choice].what);
         RESTORE_ERRNO;
@@ -366,8 +372,16 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     close(ends[0]);
     sigaction(SIGCHLD, &kept, NULL);
     for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
+    sigprocmask(SIG_SETMASK, &kept_mask, NULL);
     setitimer(ITIMER_REAL, &alarm, NULL);
-    if (stopped_by) { const int signal = stopped_by; stopped_by = 0; raise(signal); }
+    if (stopped_by) {
+        const int signal = stopped_by;
+        stopped_by = 0;
+        raise(signal);
+        /* The test goes on, but whoever has sent it does not want more mutants */
+        is_stopping = TRUE;
+        report("error\tit went on after a signal to stop\n");
+    }
     RESTORE_ERRNO;
     return FALSE;
 }
@@ -385,10 +399,10 @@ static OP *pp_point(pTHX) {
         if (!is_mutant && point->count) report("elsewhere\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1));
         op->op_ppaddr = PL_ppaddr[point->type];
     }
-    else if (point->count) {
+    else if (point->count && !is_stopping) {
         if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
         for (choice = 0; choice < point->count; choice++) {
-            if (point->choices[choice].done) continue;
+            if (is_stopping || point->choices[choice].done) continue;
             if (!differs(aTHX_ point, point->choices[choice].what)) left++;
             else if (has_children()) {
                 if (!point->choices[choice].blocked) report("blocked\t%d.%" UVuf "\t%d\n", (int)point->owner, (UV)(index - 1), choice);
