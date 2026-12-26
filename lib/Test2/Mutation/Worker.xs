@@ -264,6 +264,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     off_t places[KEPT_FDS];
     static const int stops[] = { SIGINT, SIGTERM, SIGHUP };
     struct sigaction kept, kept_stops[C_ARRAY_LENGTH(stops)], normal, stop;
+    struct itimerval alarm, no_alarm;
     int ends[2], fd, i;
     pid_t child;
     dSAVE_ERRNO;
@@ -278,6 +279,9 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     if (pipe(ends) != 0) { report("error\tpipe: %s\n", strerror(errno)); return FALSE; }
     fcntl(ends[0], F_SETFL, O_NONBLOCK);
     fcntl(ends[0], F_SETFD, FD_CLOEXEC); fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+    /* A child does not get the alarm of the test, and the parent does not want it while it waits */
+    Zero(&no_alarm, 1, struct itimerval);
+    setitimer(ITIMER_REAL, &no_alarm, &alarm);
     Zero(&stop, 1, struct sigaction);
     stop.sa_handler = on_stop; sigemptyset(&stop.sa_mask);
     sigaction(SIGCHLD, &normal, &kept);
@@ -288,6 +292,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
         setpgid(0, 0);
         close(ends[0]);
         verdict_end = ends[1];
+        setitimer(ITIMER_REAL, &alarm, NULL);
         sigaction(SIGCHLD, &kept, NULL);
         for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
         RESTORE_ERRNO;
@@ -309,6 +314,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     close(ends[0]);
     sigaction(SIGCHLD, &kept, NULL);
     for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
+    setitimer(ITIMER_REAL, &alarm, NULL);
     if (stopped_by) { const int signal = stopped_by; stopped_by = 0; raise(signal); }
     RESTORE_ERRNO;
     return FALSE;

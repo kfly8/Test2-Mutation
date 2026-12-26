@@ -72,12 +72,39 @@ PERL
     is -s $marker->filename, 0, 'it is stopped too';
 };
 
+subtest 'alarms and callbacks' => sub {
+    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - survived'], 'an alarm that the test waits for';
+use My;
+my $count = 0;
+local $SIG{ALRM} = sub { $count++ };
+Time::HiRes::ualarm(100_000);
+My::f(1);
+select undef, undef, undef, 0.2;
+is $count, 1;
+use Time::HiRes ();
+PERL
+    is mutants('sub f ($wait) { if ($wait) { sleep 60 } return 1 }', <<'PERL'), ['2:16 if -> unless timeout'], 'one that is shorter than a mutant';
+use My;
+alarm 1;
+is My::f(0), 1;
+alarm 0;
+PERL
+    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - killed'], 'what a callback of Test2 checks at the end';
+use My;
+use Test2::API qw(test2_add_callback_exit);
+my $got = My::f(1);
+test2_add_callback_exit(sub ($context, $real, $new) { $$new = 3 if $got != 2 });
+ok 1;
+PERL
+};
+
 subtest 'when the module is loaded' => sub {
     my $module = 'sub f ($n) { return $n + 1 }';
     is mutants($module, 'require "./lib/My.pm"; is My::f(1), 2;'), ['2:23 + -> - killed'], 'by its path';
     is mutants($module, 'ok 1; subtest late => sub { require My; is My::f(1), 2 };'), ['2:23 + -> - killed'], 'while the test runs';
     is mutants($module, 'eval q{use My; 1} or die; is My::f(1), 2;'), ['2:23 + -> - killed'], 'in a string eval';
     is mutants("$module\nour \$three = f(2);", 'use My; is $My::three, 3;'), ['2:23 + -> - not reached'], 'what only runs meanwhile is not changed';
+    is mutants("no warnings 'redefine'; $module", 'use My; is My::f(1), 2; delete $INC{"My.pm"}; require My; My::f(1);'), ['2:47 + -> - killed'], 'twice';
     is mutants("BEGIN { my \$n = 1; die if \$n + 1 == 3 }\n$module", 'use My; is My::f(1), 2;'), ['3:23 + -> - killed'], 'nor is a BEGIN block';
     is mutants("$module\nour \$n = 3 * f(1);", 'use My; is My::f(1), 2;'), ['2:23 + -> - killed'], 'nor the code outside of any sub';
     is mutants("$module\nno warnings; eval 'sub f { 2 }';", 'use My; is My::f(1), 2;'), ['2:23 + -> - not reached'], 'a sub that is replaced';
@@ -174,6 +201,7 @@ subtest 'several files' => sub {
         't/b.t'         => "use v5.38; use Test::More; use First; ok !First::f(1);\ndone_testing;\n",
         't/c.t'         => "use Test2::V0; skip_all 'not today';\n",
         't/broken.t'    => "use Test2::V0; ok 0, 'always'; done_testing;\n",
+        't/output.t'    => "use lib 'lib'; use Test2::API (); use First; print \"1..1\\nok 1\\n\";\n",
         't/plain.t'     => "use lib 'lib'; use First; print \"1..1\\nok 1\\n\";\n",
     );
     is [map { "$_->{path}:$_->{line} $_->{text} -> $_->{replacement} $_->{status}" } $result->{mutants}->@*], [
@@ -185,6 +213,7 @@ subtest 'several files' => sub {
     is [map { $_->{test} } $result->{mutants}->@[0, 3]], ['t/b.t', 't/a.t'], 'the test that does';
     is [map { "$_->{test}: $_->{reason}" } $result->{broken}->@*], [
         't/broken.t: it fails without any mutation',
+        't/output.t: it does not use Test2 or Test::More, so its failures cannot be seen',
         't/plain.t: it does not use Test2 or Test::More, so its failures cannot be seen',
     ], 'the tests that cannot be used';
     like $result->{broken}[0]{output}, qr/not ok 1 - always/, 'with their output';

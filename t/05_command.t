@@ -39,7 +39,7 @@ subtest 'the example of the documentation' => sub {
 };
 
 subtest 'options' => sub {
-    my ($output, $errors, $status) = command('eg/price', '-v', '-t', 't/price.t', '-I', 'lib', 'lib/Price.pm');
+    my ($output, $errors, $status) = command('eg/price', '-v', '-t', 't/price.t', '-I', 'lib', './lib/Price.pm');
     is scalar(() = $output =~ /^lib.*killed$/mg), 4, '-v shows the ones that are killed';
 
     is [(command('eg/price', '--version'))[0, 2]], ["test2-mutation $Test2::Mutation::VERSION\n", 0], '--version';

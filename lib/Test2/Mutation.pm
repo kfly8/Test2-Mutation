@@ -2,6 +2,7 @@ package Test2::Mutation;
 use v5.38;
 
 use File::Find ();
+use File::Spec ();
 use File::Temp ();
 use Time::HiRes ();
 
@@ -12,7 +13,7 @@ my @STATUSES = ('killed', 'timeout', 'survived', 'not tried', 'not reached');
 sub new ($class, %options) {
     my $self = bless {
         include => $options{include} // ['lib'],
-        files   => $options{files}   // [_find('lib', qr/\.pm\z/)],
+        files   => [map { File::Spec->abs2rel($_) } ($options{files} // [_find('lib', qr/\.pm\z/)])->@*],
         tests   => $options{tests}   // [_find('t', qr/\.t\z/)],
         timeout => $options{timeout} // 5,
     }, $class;
@@ -31,7 +32,7 @@ sub _find ($directory, $pattern) {
 # What "require" is given for a file: Price.pm for lib/Price.pm
 sub _name_of ($self, $path) {
     for my $directory (sort { length $b <=> length $a } $self->{include}->@*, 'lib') {
-        my $prefix = $directory =~ s{/*\z}{/}r;
+        my $prefix = File::Spec->abs2rel($directory) . '/';
         return substr $path, length $prefix if index($path, $prefix) == 0;
     }
     die "$path: not in " . join(', ', $self->{include}->@*) . "\n";
@@ -68,6 +69,7 @@ sub run ($self) {
     }
 
     my @sorted = sort { $a->{path} cmp $b->{path} || $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} || $a->{order} <=> $b->{order} } values %mutants;
+    @broken = sort { $a->{test} cmp $b->{test} } @broken;
     return { mutants => \@sorted, broken => \@broken, unused => [grep { !$is_loaded{$_} } $self->{files}->@*] };
 }
 
@@ -114,7 +116,7 @@ sub _merge ($mutants, $is_loaded, $test, $report) {
     my ($error) = map { /\Aerror\t(.+)/ ? $1 : () } @lines;
     return $error if defined $error;
 
-    my (%id_of, %status_of);
+    my (%id_of, %tried, %is_blocked, %is_reached, %is_elsewhere);
     for my $line (@lines) {
         my ($kind, @values) = split /\t/, $line;
         if ($kind eq 'mutation') {
@@ -126,13 +128,20 @@ sub _merge ($mutants, $is_loaded, $test, $report) {
             };
         }
         elsif ($kind eq 'loaded')    { $is_loaded->{ $values[0] } = 1 }
-        elsif ($kind eq 'elsewhere') { $status_of{$_} //= 'not tried' for $id_of{ $values[0] }->@* }
-        elsif ($kind eq 'reached')   { $status_of{$_}   = 'survived'  for $id_of{ $values[0] }->@* }
-        # A change would have made a difference, so without a later status it is not known what
-        elsif ($kind eq 'blocked')   { $status_of{ $id_of{ $values[0] }[ $values[1] ] } = 'not tried' }
-        elsif ($kind eq 'status')    { $status_of{ $id_of{ $values[0] }[ $values[1] ] } = $values[2] }
+        elsif ($kind eq 'status') {
+            my $id = $id_of{ $values[0] }[ $values[1] ];
+            # Several times when the test loads the file again
+            $tried{$id} = $values[2] if !$tried{$id} || $RANK{ $values[2] } > $RANK{ $tried{$id} };
+        }
+        elsif ($kind eq 'blocked') { $is_blocked{ $id_of{ $values[0] }[ $values[1] ] } = 1 }
+        elsif ($kind eq 'reached') { $is_reached{$_} = 1 for $id_of{ $values[0] }->@* }
+        elsif ($kind eq 'elsewhere') { $is_elsewhere{$_} = 1 for $id_of{ $values[0] }->@* }
     }
-    _set_status($mutants->{$_}, $status_of{$_}, $test) for sort keys %status_of;
+    # A mutant that is reached and not tried would have done the same, unless something was in the way
+    for my $id (map { $_->@* } values %id_of) {
+        my $status = $tried{$id} // ($is_blocked{$id} ? 'not tried' : $is_reached{$id} ? 'survived' : $is_elsewhere{$id} ? 'not tried' : 'not reached');
+        _set_status($mutants->{$id}, $status, $test);
+    }
     return;
 }
 
@@ -275,7 +284,7 @@ F<docs/design.md> tells more.
 =over 4
 
 =item * A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
-rest of the test. A test that needs them for itself may fail or give strange results.
+rest of the test. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
 
 =item * The tests have to use L<Test2::V0>, L<Test::More> or anything else made with L<Test2::API>.
 

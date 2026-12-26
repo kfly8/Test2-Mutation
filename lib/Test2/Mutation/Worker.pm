@@ -116,11 +116,18 @@ END {
         # Test2 leaves the exit status alone in a process that did not load it
         my ($hub) = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
         my $plan = $hub && $hub->plan;
+        # Nor does it call these there
+        if ($hub && (my @callbacks = Test2::API::test2_list_exit_callbacks())) {
+            my $context = Test2::API::context(hub => $hub, level => 0);
+            my $status  = $?;
+            $_->($context, $status, \$?) for @callbacks;
+            $context->release;
+        }
         # Without a hub it has ended before the first test
         my $is_complete = defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count) && $hub->is_passing;
         _end(!$? && $is_complete);
     }
-    elsif (defined $report && _is_parent() && -e $report && !$INC{'Test2/API.pm'}) {
+    elsif (defined $report && _is_parent() && -e $report && !($INC{'Test2/API.pm'} && Test2::API::test2_stack()->all)) {
         open my $out, '>>', $report;
         say $out "error\tit does not use Test2 or Test::More, so its failures cannot be seen";
     }
