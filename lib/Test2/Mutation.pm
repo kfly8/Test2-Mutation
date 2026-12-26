@@ -14,6 +14,7 @@ sub new ($class, %options) {
         include => $options{include} // ['lib'],
         files   => $options{files}   // [_find('lib', qr/\.pm\z/)],
         tests   => $options{tests}   // [_find('t', qr/\.t\z/)],
+        timeout => $options{timeout} // 5,
     }, $class;
     die "No module to change\n" if !$self->{files}->@*;
     die "No test to run\n"      if !$self->{tests}->@*;
@@ -37,7 +38,7 @@ sub _name_of ($self, $path) {
 }
 
 # Returns { mutants => [{ path, line, column, text, replacement, status, test }], broken => [{ test, reason, output }] }
-sub run ($self, $on_test = sub { }) {
+sub run ($self) {
     my $directory = File::Temp->newdir;
     my %name_of   = map { $_ => $self->_name_of($_) } $self->{files}->@*;
     my (%mutants, @broken);
@@ -57,14 +58,13 @@ sub run ($self, $on_test = sub { }) {
         my $cpu = 1000 * (0.3 + 3 * $seconds{$test});
         _write_file($configuration, map { join("\t", @$_) . "\n" }
             ['report', $report],
-            ['limits', int $cpu, int(5000 + 10 * $cpu)],
+            ['limits', int $cpu, int(1000 * $self->{timeout} + $cpu)],
             (map { ['file', $name_of{$_}, $_] } sort keys %name_of),
             (map { ['known', $_] } grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants),
         );
         my ($status) = $self->_run_test($test, "$directory/output", "-MTest2::Mutation::Worker=$configuration");
-        push @broken, { test => $test, reason => 'it fails when Test2::Mutation watches it', output => _read_file("$directory/output") } if $status;
-        _merge(\%mutants, $test, $report);
-        $on_test->($test);
+        my $reason = $status ? 'it fails when Test2::Mutation watches it' : _merge(\%mutants, $test, $report);
+        push @broken, { test => $test, reason => $reason, output => _read_file("$directory/output") } if $reason;
     }
 
     my @sorted = sort { $a->{path} cmp $b->{path} || $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} || $a->{order} <=> $b->{order} } values %mutants;
@@ -107,11 +107,15 @@ sub _write_file ($path, @lines) {
 
 my %RANK = (killed => 3, timeout => 2, survived => 1, 'not reached' => 0);
 
+# Returns why the report cannot be used, or nothing
 sub _merge ($mutants, $test, $report) {
     open my $in, '<', $report or return;    # it did not load any of the files
+    chomp(my @lines = <$in>);
+    my ($error) = map { /\Aerror\t(.+)/ ? $1 : () } @lines;
+    return $error if defined $error;
+
     my %id_of;
-    while (my $line = <$in>) {
-        chomp $line;
+    for my $line (@lines) {
         my ($kind, @values) = split /\t/, $line;
         if ($kind eq 'mutation') {
             my ($point, $choice, $id, $path, $line_number, $column, $text, $replacement) = @values;
@@ -123,8 +127,8 @@ sub _merge ($mutants, $test, $report) {
         }
         elsif ($kind eq 'reached') { _set_status($mutants->{$_}, 'survived', $test) for $id_of{ $values[0] }->@* }
         elsif ($kind eq 'status')  { _set_status($mutants->{ $id_of{ $values[0] }[ $values[1] ] }, $values[2], $test) }
-        else                       { die "$test: @values\n" }
     }
+    return;
 }
 
 sub _set_status ($mutant, $status, $test) {

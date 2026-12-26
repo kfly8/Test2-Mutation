@@ -13,7 +13,7 @@ use Cwd qw(getcwd);
 use File::Temp ();
 use Test2::Mutation;
 
-chdir 't/every' or die $!;
+chdir 'corpus/every' or die $!;
 unshift @INC, map { m{\A/} ? $_ : getcwd() . "/../../$_" } grep { !ref } @INC;
 
 my $result = Test2::Mutation->new->run;

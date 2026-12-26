@@ -95,9 +95,14 @@ END {
         # Test2 leaves the exit status alone in a process that did not load it
         my ($hub) = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
         my $plan = $hub && $hub->plan;
-        my $is_complete = !$hub || (defined $plan && ($plan =~ /\A[0-9]+\z/ ? $plan == $hub->count : 1) && $hub->is_passing);
+        # Without a hub it has ended before the first test
+        my $is_complete = defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count) && $hub->is_passing;
         # Without the destructors that are left: what they remove is still used by the parent
         _exit($? || !$is_complete ? 1 : 0);
+    }
+    elsif (defined $report && _is_parent() && -e $report && !$INC{'Test2/API.pm'}) {
+        open my $out, '>>', $report;
+        say $out "error\tit does not use Test2 or Test::More, so its failures cannot be seen";
     }
 }
 

@@ -9,6 +9,7 @@ GetOptions(
     'I|include=s' => \@include,
     'b|blib'      => sub { push @include, 'blib/lib', 'blib/arch' },
     't|test=s'    => \@tests,
+    'timeout=f'   => \my $timeout,
     'v|verbose'   => \my $verbose,
     'version'     => \my $version,
     'h|help'      => \my $help,
@@ -21,6 +22,7 @@ my $result = eval {
         (@include ? (include => \@include) : ()),
         (@ARGV    ? (files   => \@ARGV)    : ()),
         (@tests   ? (tests   => \@tests)   : ()),
+        timeout => $timeout,
     )->run;
 } or do { print STDERR "test2-mutation: $@"; exit 2 };
 
@@ -74,6 +76,11 @@ Where the modules are, by default F<lib>. Can be repeated.
 =item -b, --blib
 
 The same as C<-I blib/lib -I blib/arch>, for a module in XS.
+
+=item --timeout SECONDS
+
+How long a mutant may wait for something, by default 5. One that computes for much longer than the
+test does is stopped earlier.
 
 =item -v, --verbose
 
