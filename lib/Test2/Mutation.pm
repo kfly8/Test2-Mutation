@@ -203,6 +203,8 @@ sub _read_report ($report) {
         elsif ($kind eq 'error')     { $result{error} //= $values[0] }
         elsif ($kind eq 'end')       { $is_complete = 1 }
     }
+    # Nobody knows in which subtest a process of the test was there
+    $result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} }[1] = -1 for keys %is_elsewhere;
     # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
     $result{differs} = $is_complete ? \%is_different : \%is_reached;
     # A mutant that is reached and not tried would have done the same, unless something was in the way

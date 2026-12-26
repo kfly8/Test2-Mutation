@@ -20,15 +20,19 @@ my sub size_after ($name, @arguments) {
 }
 
 subtest 'no waiting for a loop that never ends' => sub {
-    my sub seconds_of ($code) { my @before = times; $code->(); my @after = times; return $after[2] - $before[2] }
-
-    # The test computes for half a second, so the clock would let the mutant do it for 1.8
-    my $busy   = 'my $end = 0.5 + (times)[0]; while ((times)[0] < $end) { 1 for 1 .. 10000 }';
-    my $module = 'sub f ($n) { my $i = 0; until ($i == $n) { $i += 1 } return $i }';
-    my $statuses;
-    my $seconds = seconds_of(sub { $statuses = mutants($module, "use My; is My::f(3), 3; $busy") });
-    like $statuses, [qr/until/, qr/ == -> != killed/, qr/ \+= -> -= timeout/], 'it is noticed';
-    ok $seconds < 2.2, 'by counting' or diag $seconds;
+    # The test computes for half a second, so the clock lets the mutant do it for more than 1.5
+    my $busy = 'my $end = 0.5 + (times)[0]; while ((times)[0] < $end) { 1 for 1 .. 10000 }';
+    my @files = (
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { my \$i = 0; until (\$i == \$n) { \$i += 1 } return \$i }\n1;\n",
+        't/my.t'    => "use Test2::V0; use My; is My::f(3), 3; $busy done_testing;\n",
+    );
+    my %seconds;
+    for my $exact (0, 1) {
+        my $before = (times)[2];
+        like statuses(mutate(@files, { exact => $exact })), [qr/until/, qr/ == -> != killed/, qr/ \+= -> -= timeout/], "it is noticed, exact => $exact";
+        $seconds{$exact} = (times)[2] - $before;
+    }
+    ok $seconds{0} < $seconds{1} - 0.8, 'counting is quicker than the clock' or diag "$seconds{0} $seconds{1}";
 
     is mutants('sub f () { my $i = 1; while ($i > 0 && $i < 2000) { $i -= 1 } return 1 }', 'use My; is My::f(), 1;')->[-1], '2:55 -= -> += survived', 'a loop that takes longer, but ends';
 };
@@ -54,6 +58,8 @@ subtest 'the end of the last subtest that matters' => sub {
         is [run_with("$use my \$five; subtest none => sub { plan(skip_all => 'later') }; \$five = My::f(1); $two is \$My::kept, 2;")], ['killed', 3], "$class: a subtest that is skipped has an end, too";
         is [run_with("$use eval { subtest one => sub { plan(tests => 1); ok 1; die if (My::f(1), \$My::kept)[1] != 2 }; 1 } or BAIL_OUT('no');")], ['killed', undef], "$class: an exception after the last test of a subtest"
             if $class eq 'Test::More';
+
+        is [run_with("$use subtest one => sub { My::f(1); ok 1 }; subtest two => sub { waitpid fork || do { My::f(1); exit(\$My::kept != 2) }, 0; is \$?, 0 };")], ['killed', undef], "$class: a process of a later one runs the code";
 
         my $leaking = "$use subtest one => sub { is My::f(1), 5 }; subtest two => sub { My::append('FILE'); is \$My::kept, 2 };";
         is [run_with($leaking)], ['survived', 2], "$class: what a subtest leaves for another one is not seen";

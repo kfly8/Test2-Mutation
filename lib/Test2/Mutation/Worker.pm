@@ -44,9 +44,10 @@ sub _watch_require () {
         my $name  = $_[0];
         return $after if exists $INC{$name} || $mutant;
         if ($name eq 'Test2/API.pm') {
-            return sub {
+            my $next = $after;
+            $after = sub {
                 _watch_subtests() if $INC{$name};
-                $after->(@_) if ref $after eq 'CODE';
+                $next->(@_) if ref $next eq 'CODE';
             };
         }
         return $after if $recording;
