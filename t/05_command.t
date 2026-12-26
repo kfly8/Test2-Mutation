@@ -49,4 +49,55 @@ subtest 'options' => sub {
     is [command('docs')], ['', "test2-mutation: No module to change\n", 2], 'no module';
 };
 
+# A signal of the terminal gets to all the processes, but one of "kill" only to the command
+subtest 'when it is told to stop' => sub {
+    my sub write_file ($path, $content) { open my $out, '>', $path or die "$path: $!"; print $out $content; close $out or die $! }
+
+    my sub wait_until ($seconds, $is_done) { for (1 .. 20 * $seconds) { return 1 if $is_done->(); select undef, undef, undef, 0.05 } return 0 }
+
+    my %when = (
+        'without a mutation' => '1',
+        'in a mutant'        => 'My::f(1) != 2',
+    );
+    for my $when (sort keys %when) {
+        for my $signal (qw(INT TERM HUP)) {
+            my $project = File::Temp->newdir;
+            mkdir "$project/$_" or die $! for qw(lib t tmp);
+            write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n");
+            write_file("$project/t/my.t", <<~PERL);
+                use Test2::V0;
+                use My;
+                if ($when{$when}) {
+                    open my \$out, '>', 'new' or die;
+                    print \$out join ' ', \$\$, getppid;
+                    close \$out;
+                    rename 'new', 'processes';
+                    sleep 30;
+                }
+                ok 1;
+                done_testing;
+                PERL
+
+            my $pid = fork // die $!;
+            if (!$pid) {
+                chdir $project or die $!;
+                $ENV{PERL5LIB} = join ':', @inc;
+                $ENV{TMPDIR}   = "$project/tmp";
+                open STDOUT, '>', "$project/output" or die $!;
+                open STDERR, '>&', \*STDOUT or die $!;
+                exec $^X, $script;
+            }
+            wait_until(20, sub { -e "$project/processes" }) or diag read_file("$project/output");
+            kill $signal => $pid;
+            waitpid $pid, 0;
+            is $? & 127, { INT => 2, TERM => 15, HUP => 1 }->{$signal}, "SIG$signal $when: it ends by the signal";
+
+            my @processes = grep { $_ != $$ } split / /, read_file("$project/processes");
+            # A mutant ends by itself after 5 seconds
+            ok wait_until(2, sub { !kill 0 => @processes }), 'and so does the test' or kill KILL => @processes;
+            is [glob "$project/tmp/*"], [], 'no file is left';
+        }
+    }
+};
+
 done_testing;

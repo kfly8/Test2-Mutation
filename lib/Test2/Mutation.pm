@@ -1,7 +1,9 @@
 package Test2::Mutation;
 use v5.38;
 
+use File::Basename ();
 use File::Find ();
+use File::Path ();
 use File::Spec ();
 use File::Temp ();
 use Time::HiRes ();
@@ -82,18 +84,36 @@ sub _run_test ($self, $test, $output, @options) {
     # A module that is not installed, such as this one, may come from PERL5LIB or -I
     my @include = map { "-I$_" } $self->{include}->@*, grep { !ref } @INC;
     my (undef, undef, @before) = times;
+    my ($pid, $signal);
+    {
+        # The test does not get a signal that is only for this process, and would go on
+        my @stops = grep { ($SIG{$_} // '') ne 'IGNORE' } qw(INT TERM HUP);
+        local @SIG{@stops} = (sub ($name) { $signal = $name; kill $name => $pid if $pid }) x @stops;
+        $pid = _start($output, $^X, @include, @options, $test);
+        kill $signal => $pid if $signal;
+        waitpid $pid, 0;
+    }
+    my $status = $?;
+    if ($signal) {
+        File::Path::remove_tree(File::Basename::dirname($output));
+        kill $signal => $$;
+        die "stopped by SIG$signal\n";
+    }
+    my (undef, undef, @after) = times;
+    return $status, $after[0] + $after[1] - $before[0] - $before[1];
+}
+
+sub _start ($output, @command) {
     my $pid = fork // die "fork: $!";
     if (!$pid) {
+        local @SIG{qw(INT TERM HUP)} = map { ($SIG{$_} // '') eq 'IGNORE' ? 'IGNORE' : 'DEFAULT' } qw(INT TERM HUP);
         open STDIN,  '<',  '/dev/null';
         open STDOUT, '>',  $output;
         open STDERR, '>&', \*STDOUT;
-        exec $^X, @include, @options, $test;
+        exec @command;
         exit 127;
     }
-    waitpid $pid, 0;
-    my $status = $?;
-    my (undef, undef, @after) = times;
-    return $status, $after[0] + $after[1] - $before[0] - $before[1];
+    return $pid;
 }
 
 sub _read_file ($path) {
