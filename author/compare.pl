@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
-# compare.pl <directory of a distribution> [part parts]: writes each mutant to a copy of the source,
-# runs the tests with it, and lists the ones for which Test2::Mutation says something else.
+# compare.pl <directory of a distribution> [part parts]: writes each mutant to a copy of it all,
+# runs the tests there, and lists the ones for which Test2::Mutation says something else.
 #
 # Only the text of the operator changes, so "$x || $y && $z" may become another expression than the
 # mutant: look at these before blaming anything.
@@ -18,20 +18,22 @@ my $result  = $project->run;
 my $number  = 0;
 my %is_broken = map { $_->{test} => 1 } $result->{broken}->@*;
 my %count;
+
+# In a copy of everything, as a test may put its own lib before the others
+my $copy = File::Temp->newdir;
+system('cp', '-R', '.', "$copy/all") == 0 or die 'cp failed';
+chdir "$copy/all" or die $!;
+END { chdir '/' }
+
 for my $mutant ($result->{mutants}->@*) {
     next if $number++ % $parts != $part;
     my ($path, $text, $replacement, $status) = $mutant->@{qw(path text replacement status)};
     if ($replacement =~ / /) { $count{'not compared'}++; next }
 
-    open my $in, '<:raw', $path or die "$path: $!";
-    my @lines = <$in>;
+    my $source = read_file($path);
+    my @lines  = split /^/, $source;
     substr($lines[$mutant->{line} - 1], $mutant->{column}, length $text) = $replacement;
-    my $copy = File::Temp->newdir;
-    my $name = $project->_name_of($path);
-    system 'mkdir', '-p', "$copy/$name" =~ s{/[^/]+\z}{}r;
-    open my $out, '>:raw', "$copy/$name" or die $!;
-    print $out @lines;
-    close $out;
+    write_file($path, join '', @lines);
 
     my $expected = 'survived';
     for my $test (grep { !$is_broken{$_} } $project->{tests}->@*) {
@@ -40,15 +42,28 @@ for my $mutant ($result->{mutants}->@*) {
             open STDOUT, '>', '/dev/null';
             open STDERR, '>', '/dev/null';
             alarm 10;
-            exec $^X, (map { "-I$_" } $copy, 'lib', grep { !ref } @INC), $test;
+            exec $^X, (map { "-I$_" } 'lib', grep { !ref } @INC), $test;
         }
         waitpid $pid, 0;
         next if $? == 0;
         $expected = ($? & 127) == 14 ? 'timeout' : 'killed';
         last;
     }
+    write_file($path, $source);
     $status = 'survived' if $status eq 'not reached';
     if ($status eq $expected) { $count{same}++ }
     else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, $lines[$mutant->{line} - 1]) }
 }
 say join ', ', map { "$count{$_} $_" } sort keys %count;
+
+sub read_file ($path) {
+    open my $in, '<:raw', $path or die "$path: $!";
+    local $/;
+    return scalar <$in>;
+}
+
+sub write_file ($path, $content) {
+    open my $out, '>:raw', $path or die "$path: $!";
+    print $out $content;
+    close $out or die "$path: $!";
+}

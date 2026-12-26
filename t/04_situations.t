@@ -111,6 +111,49 @@ PERL
     }
 };
 
+# Test2 looks in many places whether it is still in the same process
+subtest 'where the test is when a mutant starts' => sub {
+    my $module = 'sub f ($n) { return $n + 1 }';
+    my %body   = (survived => 'ok My::f(1) < 5;', killed => 'is My::f(1), 2;');
+    for my $status (sort keys %body) {
+        my $check = $body{$status} =~ s/ok (.*);/ok($1);/r;
+        my %test  = (
+            'a subtest of Test2'     => "use My; subtest one => sub { subtest two => sub { $check }; ok 1 }; ok 1;",
+            'a streamed subtest'     => "use My; use Test2::Tools::Subtest qw(subtest_streamed); subtest_streamed one => sub { $check }; ok 1;",
+            'one that cannot fork'   => "use My; use Test2::API qw(run_subtest); run_subtest('one', sub { $check }, { no_fork => 1 }); ok 1;",
+            'intercept'              => "use My; my \$events = intercept { $check }; is \$events->state->{failed}, 0; ok 1;",
+            'describe and it'        => "use My; use Test2::Tools::Spec; describe one => sub { before_each b => sub { My::f(1) }; it two => sub { $check }; it three => sub { ok 1 } };",
+            'an asynchronous subtest' => "use My; use Test2::Tools::AsyncSubtest; my \$one = async_subtest('one'); \$one->run(sub { $check }); \$one->finish; ok 1;",
+            'Test2::IPC'             => "use Test2::IPC; use My; subtest one => sub { $check }; ok 1;",
+            'todo'                   => "use My; my \$todo = todo 'later'; ok 0; undef \$todo; subtest one => sub { $check };",
+        );
+        is mutants($module, $test{$_}), ["2:23 + -> - $status"], "$status in $_" for sort keys %test;
+
+        my $more = sub ($code) { statuses(mutate('lib/My.pm' => "package My; use v5.38;\n$module\n1;\n", 't/my.t' => "use v5.38; use Test::More; use My;\n$code\ndone_testing;\n")) };
+        is $more->("subtest one => sub { subtest two => sub { $check }; ok 1 }; ok 1;"), ["2:23 + -> - $status"], "$status in a subtest of Test::More";
+        is $more->("subtest one => sub { plan tests => 1; $check }; ok 1;"),             ["2:23 + -> - $status"], "$status in one with a plan";
+        is $more->("$check ok 1;"),                                                      ["2:23 + -> - $status"], "$status outside of any";
+    }
+    is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the test sees the real number';
+use My;
+my $before = $$;
+My::f(1);
+require POSIX;
+is $$, POSIX::getpid();
+my $count = 0;
+local $SIG{USR1} = sub { $count++ };
+kill USR1 => $$;
+is $count, 1;
+PERL
+    is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the parent keeps its temporary files';
+use My;
+use File::Temp;
+my ($handle, $path) = File::Temp::tempfile(UNLINK => 1);
+{ my $directory = File::Temp->newdir; My::f(1); ok -d $directory; }
+ok -f $path;
+PERL
+};
+
 subtest 'when the module is loaded' => sub {
     my $module = 'sub f ($n) { return $n + 1 }';
     is mutants($module, 'require "./lib/My.pm"; is My::f(1), 2;'), ['2:23 + -> - killed'], 'by its path';
@@ -204,6 +247,16 @@ subtest 'two files of the same name' => sub {
     );
     is statuses($result), ['2:23 + -> - killed'], 'the one that is loaded';
     is $result->{unused}, ['t/lib/My.pm'], 'and the other one';
+};
+
+subtest 'a mutant that spoils the test' => sub {
+    my $result = mutate(
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
+        't/my.t'    => "use Test2::V0; use My;\nopen my \$out, '>', 'file' or die; close \$out;\nMy::f(1);\nok -f 'file';\nunlink 'file';\ndone_testing;\n",
+    );
+    is [map { "$_->{test}: $_->{reason}" } $result->{broken}->@*], ['t/my.t: it fails when Test2::Mutation watches it'], 'it is not used';
+    is $result->{mutants}, [], 'and says nothing about the mutants';
+    is $result->{unused}, [], 'but it has loaded the file';
 };
 
 subtest 'several files' => sub {

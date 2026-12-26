@@ -30,9 +30,13 @@ Then each test runs with `-MTest2::Mutation::Worker`:
 ## In a mutant
 
 - The first failure ends it, through a listener on the hubs of Test2.
-- When the test ends, the plan has to be complete. Test2 only looks at this, and calls its callbacks, in the
-  process of the first assertion. This is the mutant when it starts before that one, and else `Worker` does the
-  same. An `exit 0` in the middle is a failure.
+- Test2 compares `$$` with the process in which a subtest or the test itself has started, and gives up when it is
+  another one. So the code of Test2 sees the number of the parent there, and does all that it does at the end. Any
+  other code sees the real one: it may send a signal to it, or remove a temporary file only in the process that has
+  made it.
+- With `Test2::IPC`, the events go through a directory. The mutant gets a copy, or it would remove the files that
+  the parent is waiting for.
+- When the test ends, the plan has to be complete. An `exit 0` in the middle is a failure.
 - It tells its parent through a pipe that the test has passed. An exit status is not enough: after an `exec` it
   is the one of another program.
 - `_exit` ends it, without the destructors: the parent still uses what they would remove.

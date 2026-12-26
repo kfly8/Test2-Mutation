@@ -65,7 +65,7 @@ sub run ($self) {
             (map { ['known', $_] } grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants),
         );
         my ($status) = $self->_run_test($test, "$directory/output", "-MTest2::Mutation::Worker=$configuration");
-        my $reason = $status ? 'it fails when Test2::Mutation watches it' : _merge(\%mutants, \%is_loaded, $test, $report);
+        my $reason = _merge(\%mutants, \%is_loaded, $test, $report, $status);
         push @broken, { test => $test, reason => $reason, output => _read_file("$directory/output") } if $reason;
     }
 
@@ -111,9 +111,11 @@ sub _write_file ($path, @lines) {
 my %RANK = map { $STATUSES[-1 - $_] => $_ } 0 .. $#STATUSES;
 
 # Returns why the report cannot be used, or nothing
-sub _merge ($mutants, $is_loaded, $test, $report) {
-    open my $in, '<', $report or return;    # it did not load any of the files
-    chomp(my @lines = <$in>);
+sub _merge ($mutants, $is_loaded, $test, $report, $test_status) {
+    chomp(my @lines = split /^/, _read_file($report));    # none when it did not load any of the files
+    $is_loaded->{$_} = 1 for map { /\Aloaded\t(.+)/ ? $1 : () } @lines;
+    # Often as a mutant has changed what the test needs, such as a file
+    return 'it fails when Test2::Mutation watches it' if $test_status;
     my ($error) = map { /\Aerror\t(.+)/ ? $1 : () } @lines;
     return $error if defined $error;
 
@@ -128,7 +130,6 @@ sub _merge ($mutants, $is_loaded, $test, $report) {
                 text => $text, replacement => $replacement, status => 'not reached',
             };
         }
-        elsif ($kind eq 'loaded')    { $is_loaded->{ $values[0] } = 1 }
         elsif ($kind eq 'status') {
             my $id = $id_of{ $values[0] }[ $values[1] ];
             # Several times when the test loads the file again
@@ -245,7 +246,7 @@ seen in the first case, and the mutant could not wait for that process in the se
 
 =item not reached
 
-No test runs this code, inside of a sub.
+No test runs this code itself. A program that a test starts, such as another C<perl>, is not looked at.
 
 =back
 
@@ -285,7 +286,7 @@ F<docs/design.md> tells more.
 =over 4
 
 =item * A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
-rest of the test. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
+rest of the test. When this makes the test itself fail, the test is reported and not used. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
 
 =item * The tests have to use L<Test2::V0>, L<Test::More> or anything else made with L<Test2::API>.
 

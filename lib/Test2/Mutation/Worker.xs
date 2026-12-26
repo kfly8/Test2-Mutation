@@ -176,6 +176,34 @@ static OP *pp_condition(pTHX) {
     return PL_ppaddr[PL_op->op_type](aTHX);
 }
 
+/* Test2 compares $$ with the process that a subtest, a hub or itself has started in, and gives up when
+ * it is another one. It has to take the mutant for its parent. All the others need the real one: they
+ * may send a signal to it, or leave alone what the parent will remove. */
+static pid_t  mutant;
+static MGVTBL process_number;
+
+static bool begins_with(const char *string, const char *start) { return strncmp(string, start, strlen(start)) == 0; }
+
+static int get_process_number(pTHX_ SV *sv, MAGIC *mg) {
+    const int result = PL_magic_vtables[want_vtbl_sv].svt_get(aTHX_ sv, mg);
+    const char *package = CopSTASHPV(PL_curcop);
+    int i;
+    /* Not all of Test2, as "is $$, 1" reads it there */
+    static const char *const packages[] = { "Test::Builder", "Test2::API", "Test2::AsyncSubtest", "Test2::Hub", "Test2::IPC", "Test2::Workflow" };
+    if (package && getpid() == mutant)
+        for (i = 0; i < (int)C_ARRAY_LENGTH(packages); i++) if (begins_with(package, packages[i])) sv_setiv(sv, (IV)parent);
+    return result;
+}
+
+static void hide_process(pTHX) {
+    MAGIC *magic = mg_find(get_sv("$", GV_ADD), PERL_MAGIC_sv);
+    if (!magic) croak("Test2::Mutation: $$ is not magical");
+    mutant = getpid();
+    process_number = PL_magic_vtables[want_vtbl_sv];
+    process_number.svt_get = get_process_number;
+    magic->mg_virtual = &process_number;
+}
+
 static void become_mutant(pTHX_ OP *op, int what) {
     struct itimerval limit;
     dSP;
@@ -185,6 +213,7 @@ static void become_mutant(pTHX_ OP *op, int what) {
     limit.it_value.tv_sec = cpu_limit / 1000; limit.it_value.tv_usec = (cpu_limit % 1000) * 1000;
     setitimer(ITIMER_VIRTUAL, &limit, NULL); /* not the clock of alarm, which the tests may use */
 
+    hide_process(aTHX);
     ENTER; SAVETMPS;
     PUSHSTACKi(PERLSI_REQUIRE);
     PUSHMARK(SP); PUTBACK;
