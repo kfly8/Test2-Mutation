@@ -1,5 +1,5 @@
 {
-   "abstract" : "It's new $module",
+   "abstract" : "Find what the tests do not notice",
    "author" : [
       "kobaken <kentafly88@gmail.com>"
    ],
@@ -42,17 +42,19 @@
       },
       "runtime" : {
          "requires" : {
-            "perl" : "5.008001"
+            "B::SourceMap" : "0",
+            "perl" : "v5.38.0"
          }
       },
       "test" : {
          "requires" : {
-            "Test::More" : "0.98"
+            "Test2::V0" : "0.000147"
          }
       }
    },
    "release_status" : "unstable",
-   "version" : "0.01",
+   "version" : "v0.0.1",
+   "x_authority" : "cpan:KFLY",
    "x_serialization_backend" : "JSON::PP version 4.16",
    "x_static_install" : 0
 }

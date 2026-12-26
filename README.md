@@ -1,15 +1,136 @@
 
 # NAME
 
-Test2::Mutation - It's new $module
+Test2::Mutation - Find what the tests do not notice
 
 # SYNOPSIS
 
-    use Test2::Mutation;
+With this `lib/Price.pm`:
+
+```perl
+sub discounted ($price, $member, $coupon) {
+    # Members, and big orders with a coupon
+    if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
+    return $price;
+}
+```
+
+and this `t/price.t`, which runs all the lines:
+
+```
+is Price::discounted(1000, 1, 0), 900,  'a member';
+is Price::discounted(9000, 0, 1), 8100, 'a big order with a coupon';
+is Price::discounted(1000, 0, 0), 1000, 'anybody else';
+```
+
+the command `test2-mutation` prints:
+
+```
+lib/Price.pm:6:27: && -> ||  survived
+        if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
+                               ^^
+
+lib/Price.pm:6:37: >= -> >  survived
+        if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
+                                         ^^
+
+6 mutants: 4 killed, 2 survived. The tests notice 67%.
+```
+
+Nobody would know if a coupon alone gave the discount, as no test has a small order with one. And no
+test has an order of exactly 5000.
 
 # DESCRIPTION
 
-Test2::Mutation is ...
+Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
+the code a little, and runs the tests again. When none fails, either a test is missing, or the code
+does not matter.
+
+This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
+nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works).
+
+The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
+
+**This is an experiment.** What it prints and its interface will change.
+
+# STATUSES
+
+- killed
+
+    A test has failed, which is good.
+
+- timeout
+
+    The mutant does not end, which a test would not miss either.
+
+- survived
+
+    The changed code has run, and no test has failed.
+
+- not reached
+
+    No test runs this code, inside of a sub.
+
+# WHAT IS CHANGED
+
+```
+==  !=  eq  ne                 the opposite
+<   <=  >   >=                 with or without the equality, and the other direction
+lt  le  gt  ge                 the same
++   -   *   /   %   **         another one, also in += and the like
+&&  ||  and  or  &&=  ||=      the other one
+//  //=                        ||  ||=
+if  unless  elsif  ? :         the opposite condition
+while  until  for (;;)         never run
+```
+
+An operator keeps its operands. In `$x && $y && $z`, the first `&&` becomes `($x || $y) && $z`. To
+try it by hand, write the parentheses.
+
+# HOW IT WORKS
+
+- 1. Each test file runs once, in one process. Perl compiles the code as usual, and
+[B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) tells where each operator of the source is among the ops.
+- 2. When the test reaches an operator for which a change would make a difference, the process
+forks. As long as `>` and `>=` give the same, there is nothing to try.
+- 3. The child goes on with the other operator, from there to its first failure. The parent
+waits, and goes on without the change.
+
+`docs/design.md` tells more.
+
+# LIMITATIONS
+
+- A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
+rest of the test. A test that needs them for itself may fail or give strange results.
+- The tests have to use [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or anything else made with [Test2::API](https://metacpan.org/pod/Test2%3A%3AAPI).
+- Only the code inside of subs is changed, and not `BEGIN` blocks.
+- What [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) does not find is not changed, such as `!`, `++` and the code in a string `eval`.
+- Some mutants do the same as the original, for all that can be given to them. No test can kill
+these.
+- It needs `fork`, and does not work on Windows. It has not been tried with threads.
+
+# INTERFACE
+
+The command [test2-mutation](https://metacpan.org/pod/test2-mutation) is the one to use. It is made with:
+
+```perl
+my $result = Test2::Mutation->new(
+    files   => ['lib/Price.pm'],    # all of lib by default
+    tests   => ['t/price.t'],       # all of t by default
+    include => ['lib'],
+    timeout => 5,
+)->run;
+
+$result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
+$result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
+```
+
+# SEE ALSO
+
+[Test2::Tools::FastCheck](https://metacpan.org/pod/Test2%3A%3ATools%3A%3AFastCheck) finds inputs that break the code. This finds code that no input of the tests
+would break.
+
+[Devel::Mutator](https://metacpan.org/pod/Devel%3A%3AMutator) and [App::Test::Generator](https://metacpan.org/pod/App%3A%3ATest%3A%3AGenerator) also change Perl code. Both write the changes to the files.
 
 # LICENSE
 

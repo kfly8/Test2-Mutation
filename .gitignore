@@ -29,5 +29,6 @@ cover_db/
 MYMETA.*
 
 /Test2-Mutation-*
-lib/Test2/Mutation.c
-!lib/Test2/ppport.h
+lib/Test2/Mutation/Worker.c
+
+cpanfile.snapshot

@@ -13,10 +13,10 @@ use Cwd qw(getcwd);
 use File::Temp ();
 use Test2::Mutation;
 
-chdir 'corpus/every' or die $!;
+chdir 't/every' or die $!;
 unshift @INC, map { m{\A/} ? $_ : getcwd() . "/../../$_" } grep { !ref } @INC;
 
-my $result = Test2::Mutation->new->run;
+my $result = Test2::Mutation->new(tests => ['test.pl'])->run;
 is $result->{broken}, [], 'the test can be used' or diag map { $_->{output} } $result->{broken}->@*;
 my @mutants = $result->{mutants}->@*;
 
@@ -81,7 +81,7 @@ for my $mutant (@mutants) {
         open STDOUT, '>', '/dev/null';
         open STDERR, '>', "$directory/errors";
         alarm 1;
-        exec $^X, (map { "-I$_" } "$directory", @INC), 't/every.t';
+        exec $^X, (map { "-I$_" } "$directory", @INC), 'test.pl';
     }
     waitpid $pid, 0;
     my $expected = $? == 0 ? 'survived' : ($? & 127) == 14 ? 'timeout' : 'killed';

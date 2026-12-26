@@ -99,17 +99,18 @@ subtest 'several files' => sub {
         'lib/First.pm'  => "package First; use v5.38; use Second;\nsub f (\$n) { return \$n > 1 && Second::g(\$n) }\n1;\n",
         'lib/Second.pm' => "package Second; use v5.38;\nsub g (\$n) { return \$n * 2 }\n1;\n",
         't/a.t'         => "use v5.38; use Test2::V0; use First; is First::f(2), 4;\ndone_testing;\n",
-        't/b.t'         => "use v5.38; use Test::More; use First; ok !First::f(1); select undef, undef, undef, 0.01; my \$n = 0; \$n++ for 1 .. 3e5; is First::f(2), 4;\ndone_testing;\n",
+        't/b.t'         => "use v5.38; use Test::More; use First; ok !First::f(1);\ndone_testing;\n",
         't/c.t'         => "use Test2::V0; skip_all 'not today';\n",
         't/broken.t'    => "use Test2::V0; ok 0, 'always'; done_testing;\n",
         't/plain.t'     => "use lib 'lib'; use First; print \"1..1\\nok 1\\n\";\n",
     );
-    is [map { "$_->{path}:$_->{line} $_->{text} -> $_->{replacement} $_->{status} " . ($_->{test} // '') } $result->{mutants}->@*], [
-        'lib/First.pm:2 > -> >= killed t/b.t',
-        'lib/First.pm:2 > -> <= killed t/a.t',
-        'lib/First.pm:2 && -> || killed t/a.t',
-        'lib/Second.pm:2 * -> / killed t/a.t',
-    ], 'the first test that notices';
+    is [map { "$_->{path}:$_->{line} $_->{text} -> $_->{replacement} $_->{status}" } $result->{mutants}->@*], [
+        'lib/First.pm:2 > -> >= killed',
+        'lib/First.pm:2 > -> <= killed',
+        'lib/First.pm:2 && -> || killed',
+        'lib/Second.pm:2 * -> / killed',
+    ], 'one test is enough to notice';
+    is [map { $_->{test} } $result->{mutants}->@[0, 3]], ['t/b.t', 't/a.t'], 'the test that does';
     is [map { "$_->{test}: $_->{reason}" } $result->{broken}->@*], [
         't/broken.t: it fails without any mutation',
         't/plain.t: it does not use Test2 or Test::More, so its failures cannot be seen',

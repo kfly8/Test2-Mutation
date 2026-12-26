@@ -1,0 +1,64 @@
+# Design
+
+## The question
+
+Mutation testing is known to be slow: with 100 mutants, the tests run 100 times. Most of this time is
+spent on the same things again and again: starting perl, compiling the modules, and running the part of the
+test before the change matters.
+
+So a mutant here is not a file. It is a process, forked from the test at the last moment.
+
+## A run
+
+`Test2::Mutation` runs each test file without any change first. A test that fails is left out, and the time
+it takes tells how long a mutant may compute. The quickest tests go first, as a mutant that one of them
+notices is not tried again.
+
+Then each test runs with `-MTest2::Mutation::Worker`:
+
+1. The `require__before` hook of Perl 5.38 notices when the test loads one of the files. Meanwhile
+   `B::SourceMap` records the operators, and `PL_peepp` shows each sub that is compiled.
+2. Each op that can be changed becomes a point: its `op_ppaddr` is `pp_point`, which does what the op
+   does. Once the file is loaded, the points and the operators are put together by the address of the op, and
+   `Test2::Mutation::Mutators` tells what to try.
+3. When `pp_point` runs, it looks whether a change makes a difference with these operands. If so it
+   forks. The child changes `op_type` and `op_ppaddr`, and goes on. The parent waits, and writes the
+   result to a file.
+4. When there is nothing left to try, `op_ppaddr` is the one of the op again. The rest of the test runs at
+   full speed.
+
+## In a mutant
+
+- The first failure ends it, through a listener on the hubs of Test2.
+- When the test ends, the plan has to be complete. Test2 does not look at this in a process that did not load
+  it, so `Worker` does. An `exit 0` in the middle is a failure.
+- `_exit` ends it, without the destructors: the parent still uses what they would remove.
+
+## Traps
+
+- In `$x && $y || $z` the optimizer lets a false `$x` jump over the `||`. This is only right as long as
+  nobody changes the `||`. The points get their `op_next` back after the optimizer.
+- The child shares the position of the open files, and may read them. The parent puts it back.
+- Everything has to be flushed before a fork, or the child writes it again.
+- `$SIG{CHLD}` of the test would see the end of the children. It is the default one meanwhile.
+- A comparison that is done twice gives its warnings twice, and calls the overloaded operators twice. So only
+  defined numbers and strings are compared to know whether a change matters. For the others it forks at once.
+- Perl reuses the addresses of the ops that it frees. The last op at an address is the one that counts.
+- A loop that never ends uses the CPU, so `ITIMER_VIRTUAL` stops it: the clock of `alarm` belongs to the
+  test. For one that waits, the parent polls a pipe that the child closes when it ends.
+
+## How it is checked
+
+- `t/02_like_the_source.t` writes each mutant of a module to a file, runs the test with it, and expects the
+  same status.
+- `t/03_random.t` makes expressions at random, and computes for each mutant whether the test can notice.
+- `t/04_situations.t` has what may go wrong with processes, files, signals and modules loaded late.
+- `author/compare.pl` does the same as the first one for any distribution.
+
+## Not done yet
+
+- Several test files at the same time.
+- A comment to leave out a mutant that does the same as the original.
+- Reports for other tools, such as the format of
+  [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements).
+- More changes: `!`, `++`, constants, calls of functions. `B::SourceMap` has to find them first.

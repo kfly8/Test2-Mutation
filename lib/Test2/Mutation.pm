@@ -156,3 +156,160 @@ sub format_summary ($class, $mutants) {
 
 1;
 __END__
+
+=encoding utf-8
+
+=head1 NAME
+
+Test2::Mutation - Find what the tests do not notice
+
+=head1 SYNOPSIS
+
+With this F<lib/Price.pm>:
+
+    sub discounted ($price, $member, $coupon) {
+        # Members, and big orders with a coupon
+        if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
+        return $price;
+    }
+
+and this F<t/price.t>, which runs all the lines:
+
+    is Price::discounted(1000, 1, 0), 900,  'a member';
+    is Price::discounted(9000, 0, 1), 8100, 'a big order with a coupon';
+    is Price::discounted(1000, 0, 0), 1000, 'anybody else';
+
+the command C<test2-mutation> prints:
+
+    lib/Price.pm:6:27: && -> ||  survived
+            if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
+                                   ^^
+
+    lib/Price.pm:6:37: >= -> >  survived
+            if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
+                                             ^^
+
+    6 mutants: 4 killed, 2 survived. The tests notice 67%.
+
+Nobody would know if a coupon alone gave the discount, as no test has a small order with one. And no
+test has an order of exactly 5000.
+
+=head1 DESCRIPTION
+
+Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
+the code a little, and runs the tests again. When none fails, either a test is missing, or the code
+does not matter.
+
+This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
+nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS>.
+
+The files are never written to. The places come from L<B::SourceMap>.
+
+B<This is an experiment.> What it prints and its interface will change.
+
+=head1 STATUSES
+
+=over 4
+
+=item killed
+
+A test has failed, which is good.
+
+=item timeout
+
+The mutant does not end, which a test would not miss either.
+
+=item survived
+
+The changed code has run, and no test has failed.
+
+=item not reached
+
+No test runs this code, inside of a sub.
+
+=back
+
+=head1 WHAT IS CHANGED
+
+    ==  !=  eq  ne                 the opposite
+    <   <=  >   >=                 with or without the equality, and the other direction
+    lt  le  gt  ge                 the same
+    +   -   *   /   %   **         another one, also in += and the like
+    &&  ||  and  or  &&=  ||=      the other one
+    //  //=                        ||  ||=
+    if  unless  elsif  ? :         the opposite condition
+    while  until  for (;;)         never run
+
+An operator keeps its operands. In C<$x && $y && $z>, the first C<&&> becomes C<($x || $y) && $z>. To
+try it by hand, write the parentheses.
+
+=head1 HOW IT WORKS
+
+=over 4
+
+=item 1. Each test file runs once, in one process. Perl compiles the code as usual, and
+L<B::SourceMap> tells where each operator of the source is among the ops.
+
+=item 2. When the test reaches an operator for which a change would make a difference, the process
+forks. As long as C<< > >> and C<< >= >> give the same, there is nothing to try.
+
+=item 3. The child goes on with the other operator, from there to its first failure. The parent
+waits, and goes on without the change.
+
+=back
+
+F<docs/design.md> tells more.
+
+=head1 LIMITATIONS
+
+=over 4
+
+=item * A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
+rest of the test. A test that needs them for itself may fail or give strange results.
+
+=item * The tests have to use L<Test2::V0>, L<Test::More> or anything else made with L<Test2::API>.
+
+=item * Only the code inside of subs is changed, and not C<BEGIN> blocks.
+
+=item * What L<B::SourceMap> does not find is not changed, such as C<!>, C<++> and the code in a string C<eval>.
+
+=item * Some mutants do the same as the original, for all that can be given to them. No test can kill
+these.
+
+=item * It needs C<fork>, and does not work on Windows. It has not been tried with threads.
+
+=back
+
+=head1 INTERFACE
+
+The command L<test2-mutation> is the one to use. It is made with:
+
+    my $result = Test2::Mutation->new(
+        files   => ['lib/Price.pm'],    # all of lib by default
+        tests   => ['t/price.t'],       # all of t by default
+        include => ['lib'],
+        timeout => 5,
+    )->run;
+
+    $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
+    $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
+
+=head1 SEE ALSO
+
+L<Test2::Tools::FastCheck> finds inputs that break the code. This finds code that no input of the tests
+would break.
+
+L<Devel::Mutator> and L<App::Test::Generator> also change Perl code. Both write the changes to the files.
+
+=head1 LICENSE
+
+Copyright (C) kobaken.
+
+This library is free software; you can redistribute it and/or modify
+it under the same terms as Perl itself.
+
+=head1 AUTHOR
+
+kobaken E<lt>kentafly88@gmail.comE<gt>
+
+=cut
