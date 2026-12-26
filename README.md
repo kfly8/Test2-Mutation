@@ -1,4 +1,4 @@
-
+[![Actions Status](https://github.com/kfly8/Test2-Mutation/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/kfly8/Test2-Mutation/actions?workflow=test) [![MetaCPAN Release](https://badge.fury.io/pl/Test2-Mutation.svg)](https://metacpan.org/release/Test2-Mutation)
 # NAME
 
 Test2::Mutation - Find what the tests do not notice

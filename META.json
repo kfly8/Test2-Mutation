@@ -53,6 +53,17 @@
       }
    },
    "release_status" : "unstable",
+   "resources" : {
+      "bugtracker" : {
+         "web" : "https://github.com/kfly8/Test2-Mutation/issues"
+      },
+      "homepage" : "https://github.com/kfly8/Test2-Mutation",
+      "repository" : {
+         "type" : "git",
+         "url" : "https://github.com/kfly8/Test2-Mutation.git",
+         "web" : "https://github.com/kfly8/Test2-Mutation"
+      }
+   },
    "version" : "v0.0.1",
    "x_authority" : "cpan:KFLY",
    "x_serialization_backend" : "JSON::PP version 4.16",
