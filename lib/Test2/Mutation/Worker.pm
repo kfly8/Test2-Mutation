@@ -66,7 +66,7 @@ sub _watch_require () {
     };
 }
 
-# Counts the subtests of the test file itself. The end of one is an event for the first hub.
+# Counts the subtests of the test file itself
 sub _watch_subtests () {
     my $watched = 0;
     Test2::API::test2_add_callback_pre_subtest(sub {
@@ -74,13 +74,17 @@ sub _watch_subtests () {
         return if !$hub || @others;
         $hub->listen(\&_on_event) if $watched != $hub;
         $watched = $hub;
+        _end(1) if _is_over() && $mutant == $$;
         _enter_subtest();
     });
 }
 
 sub _on_event ($hub, $event, @) {
-    return if !$event->isa('Test2::Event::Subtest');
-    _end(1) if _leave_subtest() && $mutant == $$ && !$event->causes_fail;
+    # Its name comes first. Any other event for the first hub means that the subtest has ended. A mutant goes
+    # on to the next one, as an exception may still follow.
+    return if $event->isa('Test2::Event::Note') || $event->causes_fail;
+    _end(1) if _is_over() && $mutant == $$;
+    _leave_subtest();
 }
 
 # The path to report for a file that was loaded. Another module of the same name, such as a mock in

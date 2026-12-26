@@ -88,10 +88,7 @@ sub run ($self) {
                 $test,
                 ['limits', int $cpu, int(1000 * $self->{timeout} + $cpu)],
                 (map { ['known', $_] } @known),
-                (map {
-                    my ($visits, $last_subtest) = $recorded->{seen}{$_}->@*;
-                    ['seen', $_, $visits, $self->{exact} ? -1 : $last_subtest]
-                } sort keys $recorded->{seen}->%*),
+                (map { ['seen', $_, $recorded->{seen}{$_}->@*] } $self->{exact} ? () : sort keys $recorded->{seen}->%*),
             ) or next;
         }
         for my $id (keys $result->{mutants}->%*) {

@@ -14,10 +14,10 @@ So a mutant here is not a file. It is a process, forked from the test at the las
 fails is left out. This run records for each operator:
 
 - whether a change would make a difference. When there is nothing left to try, the test does not run again.
-- how often it is reached. A mutant that gets there 100 times as often is in a loop that never ends. StrykerJS
-  does the same.
-- the last subtest that reaches it, among the ones of the test file itself. A mutant that has got through this one
-  has survived: the rest would do the same as without the change. This is what other tools do, too, when they only
+- how often it is reached. A mutant that gets there 100 times as often, and 100000 times more, is taken for a loop
+  that never ends. StrykerJS counts, too.
+- the last subtest that reaches it, among the ones of the test file itself. A mutant that gets from there to the next
+  test has survived: the rest would do the same as without the change. This is what other tools do, too, when they only
   run the test cases that cover a line. It is wrong when a subtest leaves something behind that another one looks at,
   so there is `--exact`.
 
@@ -73,6 +73,7 @@ Then the tests run again, with mutants:
   same status.
 - `t/03_random.t` makes expressions at random, and computes for each mutant whether the test can notice.
 - `t/04_situations.t` has what may go wrong with processes, files, signals and modules loaded late.
+- `t/06_less_work.t` has what is left out to be quick, and what `--exact` finds then.
 - `author/compare.pl` does the same as the first one for any distribution.
 
 ## Not done yet

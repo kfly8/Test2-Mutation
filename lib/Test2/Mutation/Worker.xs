@@ -21,7 +21,7 @@
 #  error "Test2::Mutation does not support a Perl built with PERL_RC_STACK"
 #endif
 
-enum { MAX_CHOICES = 3, KEPT_FDS = 1024 };
+enum { MAX_CHOICES = 3, KEPT_FDS = 1024, ENOUGH_VISITS = 100000 };
 
 /* What a mutation does. Otherwise it is the type of another op. */
 enum { NEGATE = -1, NEVER = -2 };
@@ -253,7 +253,7 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     struct itimerval limit;
     OP *op = point->op;
     dSP;
-    visits_left  = point->visits == UNKNOWN ? UNKNOWN : 1000 + 100 * point->visits;
+    visits_left  = point->visits == UNKNOWN ? UNKNOWN : ENOUGH_VISITS + 100 * point->visits;
     last_subtest = point->last_subtest;
     is_mutant = TRUE;
     current = what;
@@ -531,12 +531,16 @@ _enter_subtest()
     subtest++;
     is_in_subtest = TRUE;
 
-bool
+void
 _leave_subtest()
   CODE:
-    /* Whether it was the last one that a mutant can change */
     is_in_subtest = FALSE;
-    RETVAL = is_mutant && last_subtest != UNKNOWN && subtest >= last_subtest;
+
+bool
+_is_over()
+  CODE:
+    /* Whether a mutant is after the last subtest that it can change */
+    RETVAL = is_mutant && last_subtest != UNKNOWN && !is_in_subtest && subtest >= last_subtest;
   OUTPUT:
     RETVAL
 
