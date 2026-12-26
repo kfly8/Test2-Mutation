@@ -10,6 +10,7 @@ GetOptions(
     'b|blib'      => sub { push @include, 'blib/lib', 'blib/arch' },
     't|test=s'    => \@tests,
     'timeout=f'   => \my $timeout,
+    'exact'       => \my $exact,
     'v|verbose'   => \my $verbose,
     'version'     => \my $version,
     'h|help'      => \my $help,
@@ -23,6 +24,7 @@ my $result = eval {
         (@ARGV    ? (files   => \@ARGV)    : ()),
         (@tests   ? (tests   => \@tests)   : ()),
         timeout => $timeout,
+        exact   => $exact,
     )->run;
 } or do { print STDERR "test2-mutation: $@"; exit 2 };
 
@@ -82,6 +84,11 @@ The same as C<-I blib/lib -I blib/arch>, for a module in XS.
 
 How long a mutant may wait for something, by default 5. One that computes for much longer than the
 test does is stopped earlier.
+
+=item --exact
+
+Lets each mutant run to the end of the test file, and not only to the end of the last subtest that runs the
+changed code. This is slower, and also notices what one subtest leaves behind for another one.
 
 =item -v, --verbose
 
