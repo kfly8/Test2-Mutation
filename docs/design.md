@@ -30,8 +30,9 @@ Then each test runs with `-MTest2::Mutation::Worker`:
 ## In a mutant
 
 - The first failure ends it, through a listener on the hubs of Test2.
-- When the test ends, the plan has to be complete. Test2 does not look at this in a process that did not load
-  it, so `Worker` does. An `exit 0` in the middle is a failure.
+- When the test ends, the plan has to be complete. Test2 only looks at this, and calls its callbacks, in the
+  process of the first assertion. This is the mutant when it starts before that one, and else `Worker` does the
+  same. An `exit 0` in the middle is a failure.
 - It tells its parent through a pipe that the test has passed. An exit status is not enough: after an `exec` it
   is the one of another program.
 - `_exit` ends it, without the destructors: the parent still uses what they would remove.

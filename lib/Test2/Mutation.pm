@@ -33,6 +33,7 @@ sub _find ($directory, $pattern) {
 sub _name_of ($self, $path) {
     for my $directory (sort { length $b <=> length $a } $self->{include}->@*, 'lib') {
         my $prefix = File::Spec->abs2rel($directory) . '/';
+        $prefix = '' if $prefix eq './';
         return substr $path, length $prefix if index($path, $prefix) == 0;
     }
     die "$path: not in " . join(', ', $self->{include}->@*) . "\n";

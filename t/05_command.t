@@ -42,6 +42,8 @@ subtest 'options' => sub {
     my ($output, $errors, $status) = command('eg/price', '-v', '-t', 't/price.t', '-I', 'lib', './lib/Price.pm');
     is scalar(() = $output =~ /^lib.*killed$/mg), 4, '-v shows the ones that are killed';
 
+    is [(command('eg/price/lib', '-I', '.', '-t', '../t/price.t', './Price.pm'))[1, 2]], ['', 1], 'a module in the current directory';
+
     is [(command('eg/price', '--version'))[0, 2]], ["test2-mutation $Test2::Mutation::VERSION\n", 0], '--version';
     is [command('eg/price', 'lib/None.pm')], ['', "test2-mutation: lib/None.pm: no such file\n", 2], 'a file that does not exist';
     is [command('docs')], ['', "test2-mutation: No module to change\n", 2], 'no module';

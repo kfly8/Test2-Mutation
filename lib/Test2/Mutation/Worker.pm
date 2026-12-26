@@ -113,19 +113,22 @@ sub _in_mutant {
 END {
     if ($mutant) {
         return if $mutant != $$;    # what it starts may end when it wants to
-        # Test2 leaves the exit status alone in a process that did not load it
-        my ($hub) = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
-        my $plan = $hub && $hub->plan;
-        # Nor does it call these there
-        if ($hub && (my @callbacks = Test2::API::test2_list_exit_callbacks())) {
+        my ($hub)  = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
+        my $plan   = $hub && $hub->plan;
+        my $status = $?;
+        # The test may look after its end itself
+        _end(!$status) if $hub && $hub->no_ending;
+        # Test2 has just done this in the process of the first assertion, and does nothing in another
+        if ($hub && Test2::API::test2_pid() != $$ && (my @callbacks = Test2::API::test2_list_exit_callbacks())) {
             my $context = Test2::API::context(hub => $hub, level => 0);
-            my $status  = $?;
-            $_->($context, $status, \$?) for @callbacks;
-            $context->release;
+            my $result  = $status;
+            $_->($context, $status, \$result) for @callbacks;
+            $status = $result;
+            $context->release;    # which resets $?
         }
         # Without a hub it has ended before the first test
         my $is_complete = defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count) && $hub->is_passing;
-        _end(!$? && $is_complete);
+        _end(!$status && $is_complete);
     }
     elsif (defined $report && _is_parent() && -e $report && !($INC{'Test2/API.pm'} && Test2::API::test2_stack()->all)) {
         open my $out, '>>', $report;

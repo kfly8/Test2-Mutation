@@ -83,19 +83,32 @@ select undef, undef, undef, 0.2;
 is $count, 1;
 use Time::HiRes ();
 PERL
-    is mutants('sub f ($wait) { if ($wait) { sleep 60 } return 1 }', <<'PERL'), ['2:16 if -> unless timeout'], 'one that is shorter than a mutant';
+    is mutants('sub f ($wait) { if ($wait) { sleep 60 } return 1 }', <<'PERL'), ['2:16 if -> unless timeout'], 'one that is for the test';
 use My;
-alarm 1;
+alarm 30;
 is My::f(0), 1;
 alarm 0;
 PERL
-    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - killed'], 'what a callback of Test2 checks at the end';
-use My;
-use Test2::API qw(test2_add_callback_exit);
-my $got = My::f(1);
-test2_add_callback_exit(sub ($context, $real, $new) { $$new = 3 if $got != 2 });
-ok 1;
-PERL
+    # Test2 only looks after the end of the process that has made the first assertion
+    for my $first ('', "ok 1, 'the first';") {
+        my $when = $first ? 'after an assertion' : 'before any assertion';
+        my $test = sub ($callback, $more = '') { <<~PERL };
+            use My;
+            use Test2::API qw(test2_add_callback_exit test2_stack);
+            $first
+            my \$got   = My::f(1);
+            my \$calls = 0;
+            test2_add_callback_exit(sub (\$context, \$real, \$new) { $callback });
+            $more
+            ok 1;
+            PERL
+        my $module = 'sub f ($n) { return $n + 1 }';
+        is mutants($module, $test->('$$new = 3 if $got != 2')), ['2:23 + -> - killed'],   "a callback that fails, $when";
+        is mutants($module, $test->('')),                       ['2:23 + -> - survived'], "one that does not, $when";
+        is mutants($module, $test->('$$new = 3 if $calls++')),  ['2:23 + -> - survived'], "it is called once, $when";
+        is mutants($module, $test->('$$new = 3 if $got != 2', 'test2_stack->top->set_no_ending(1);')), ['2:23 + -> - survived'],
+            "it is not called without an ending, $when";
+    }
 };
 
 subtest 'when the module is loaded' => sub {
