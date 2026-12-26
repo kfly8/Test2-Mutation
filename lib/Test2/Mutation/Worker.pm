@@ -7,9 +7,10 @@ require XSLoader;
 
 XSLoader::load();
 
-my %files;    # what "require" is given => the path to report
+my %files;    # what "require" is given => the paths that it may be
 my %known;    # the mutations that an earlier test file has noticed
 my $report;
+my $mutant = 0;    # its process
 
 # perl -MTest2::Mutation::Worker=CONFIGURATION test.t
 sub import ($class, $configuration = undef) {
@@ -19,7 +20,7 @@ sub import ($class, $configuration = undef) {
     while (my $line = <$in>) {
         chomp $line;
         my ($key, @values) = split /\t/, $line;
-        if    ($key eq 'file')   { $files{ $values[0] } = $values[1] }
+        if    ($key eq 'file')   { push $files{ $values[0] }->@*, $values[1] }
         elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
         elsif ($key eq 'limits') { ($cpu, $wall) = @values }
         elsif ($key eq 'report') { $report = $values[0] }
@@ -36,7 +37,7 @@ sub _watch_require () {
     ${^HOOK}{require__before} = sub {
         my $after = $previous ? $previous->($_[0]) : undef;
         my $name  = $_[0];
-        return $after if $recording || exists $INC{$name} || !_is_parent();
+        return $after if $recording || exists $INC{$name} || $mutant;
         # Also "./lib/Price.pm"
         return $after if !grep { $name eq $_ || $name =~ m{/\Q$_\E\z} } keys %files;
 
@@ -58,15 +59,13 @@ sub _watch_require () {
 sub _path_of ($loaded) {
     state %found;
     return $found{$loaded} //= do {
-        my ($path) = grep { _is_same($loaded, $_) } map { $files{$_} } grep { $loaded eq $_ || $loaded =~ m{/\Q$_\E\z} } keys %files;
+        my @paths  = map { $files{$_}->@* } grep { $loaded eq $_ || $loaded =~ m{/\Q$_\E\z} } sort keys %files;
+        my ($path) = ((grep { _inode($loaded) eq _inode($_) } @paths), (grep { _content($loaded) eq _content($_) } @paths));
         $path // '';
     };
 }
 
-sub _is_same ($one, $other) {
-    my ($first, $second) = map { join ':', (stat)[0, 1] } $one, $other;
-    return $first eq $second || _content($one) eq _content($other);
-}
+sub _inode ($path) { return join ':', (stat $path)[0, 1] }
 
 sub _content ($path) {
     open my $in, '<:raw', $path or return '';
@@ -86,7 +85,7 @@ sub _aim_all ($from, $addresses, $operators) {
         for my $mutation (mutations_of($operator)) {
             my $path = _path_of($operator->{file});
             my $id   = join ':', $path, $operator->@{qw(line column)}, $mutation->{text};
-            say $out join "\t", 'mutation', $from + $index, scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
+            say $out join "\t", 'mutation', "$$." . ($from + $index), scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
             push @names, $known{$id} ? '' : $mutation->{op};
         }
         _aim($from + $index, @names) if @names;
@@ -96,10 +95,8 @@ sub _aim_all ($from, $addresses, $operators) {
 
 # ---- In a mutant ----
 
-my $is_mutant;
-
 sub _in_mutant {
-    $is_mutant = 1;
+    $mutant = $$;
     _silence();
     return if !$INC{'Test2/API.pm'};
     for my $hub (Test2::API::test2_stack()->all) {
@@ -107,21 +104,21 @@ sub _in_mutant {
         $hub->format(undef);
         # The events of another process would be sent to the parent
         $hub->{pid} = $$;
-        # The first failure is enough
-        $hub->listen(sub ($hub, $event, @) { _exit(1) if $event->causes_fail }, inherit => 1);
+        # The first failure is enough, also in a process that the mutant starts
+        $hub->listen(sub ($hub, $event, @) { _end(0) if $event->causes_fail }, inherit => 1);
     }
 }
 
 # This one runs after those of the test, since it was compiled before
 END {
-    if ($is_mutant) {
+    if ($mutant) {
+        return if $mutant != $$;    # what it starts may end when it wants to
         # Test2 leaves the exit status alone in a process that did not load it
         my ($hub) = $INC{'Test2/API.pm'} ? Test2::API::test2_stack()->all : ();
         my $plan = $hub && $hub->plan;
         # Without a hub it has ended before the first test
         my $is_complete = defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count) && $hub->is_passing;
-        # Without the destructors that are left: what they remove is still used by the parent
-        _exit($? || !$is_complete ? 1 : 0);
+        _end(!$? && $is_complete);
     }
     elsif (defined $report && _is_parent() && -e $report && !$INC{'Test2/API.pm'}) {
         open my $out, '>>', $report;

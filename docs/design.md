@@ -32,6 +32,8 @@ Then each test runs with `-MTest2::Mutation::Worker`:
 - The first failure ends it, through a listener on the hubs of Test2.
 - When the test ends, the plan has to be complete. Test2 does not look at this in a process that did not load
   it, so `Worker` does. An `exit 0` in the middle is a failure.
+- It tells its parent through a pipe that the test has passed. An exit status is not enough: after an `exec` it
+  is the one of another program.
 - `_exit` ends it, without the destructors: the parent still uses what they would remove.
 
 ## Traps
@@ -41,11 +43,14 @@ Then each test runs with `-MTest2::Mutation::Worker`:
 - The child shares the position of the open files, and may read them. The parent puts it back.
 - Everything has to be flushed before a fork, or the child writes it again.
 - `$SIG{CHLD}` of the test would see the end of the children. It is the default one meanwhile.
+- A mutant is not the parent of the processes that the test has started before, so its `waitpid` would fail. As
+  long as there are any, nothing is tried.
+- A mutant may leave processes behind. It has a process group of its own, which is killed at the end.
 - A comparison that is done twice gives its warnings twice, and calls the overloaded operators twice. So only
   defined numbers and strings are compared to know whether a change matters. For the others it forks at once.
 - Perl reuses the addresses of the ops that it frees. The last op at an address is the one that counts.
 - A loop that never ends uses the CPU, so `ITIMER_VIRTUAL` stops it: the clock of `alarm` belongs to the
-  test. For one that waits, the parent polls a pipe that the child closes when it ends.
+  test. For one that waits, the parent has a clock too.
 
 ## How it is checked
 

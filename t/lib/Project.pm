@@ -12,8 +12,11 @@ our @EXPORT_OK = qw(mutate statuses);
 my $home = Cwd::getcwd();
 my @inc  = map { m{\A/} ? $_ : "$home/$_" } grep { !ref } @INC;
 
-# mutate('lib/X.pm' => $source, 't/x.t' => $test, ...): runs all of it in a directory of its own
-sub mutate (%files) {
+# mutate('lib/X.pm' => $source, 't/x.t' => $test, ...): runs all of it in a directory of its own.
+# The options of Test2::Mutation may follow.
+sub mutate (@files) {
+    my %options = ref $files[-1] ? (pop @files)->%* : ();
+    my %files   = @files;
     my $directory = File::Temp->newdir;
     for my $path (keys %files) {
         File::Path::make_path("$directory/" . File::Basename::dirname($path));
@@ -23,7 +26,7 @@ sub mutate (%files) {
     }
     local @INC = @inc;
     chdir $directory or die $!;
-    my $result = eval { Test2::Mutation->new(timeout => 0.5)->run };
+    my $result = eval { Test2::Mutation->new(timeout => 0.5, %options)->run };
     my $error  = $@;
     chdir $home or die $!;
     die $error if !$result;

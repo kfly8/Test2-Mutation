@@ -16,6 +16,7 @@ chdir $directory or die "$directory: $!";
 my $project = Test2::Mutation->new;
 my $result  = $project->run;
 my $number  = 0;
+my %is_broken = map { $_->{test} => 1 } $result->{broken}->@*;
 my %count;
 for my $mutant ($result->{mutants}->@*) {
     next if $number++ % $parts != $part;
@@ -33,7 +34,7 @@ for my $mutant ($result->{mutants}->@*) {
     close $out;
 
     my $expected = 'survived';
-    for my $test ($project->{tests}->@*) {
+    for my $test (grep { !$is_broken{$_} } $project->{tests}->@*) {
         my $pid = fork // die $!;
         if (!$pid) {
             open STDOUT, '>', '/dev/null';

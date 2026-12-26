@@ -3,9 +3,8 @@
  *
  * Each op that can be changed is a point. Its op_ppaddr is replaced by pp_point, which behaves as
  * the op itself, until it is reached with operands for which a mutation gives another result. Then
- * the process forks: the child goes on with the mutation, up to the end of the test file, and its
- * exit status tells whether a test has noticed. Meanwhile the parent waits. Then it goes on without
- * the mutation.
+ * the process forks: the child goes on with the mutation, up to the end of the test file, and tells
+ * whether a test has noticed. Meanwhile the parent waits. Then it goes on without the mutation.
  *
  * docs/design.md tells more.
  */
@@ -27,13 +26,17 @@ enum { MAX_CHOICES = 3, KEPT_FDS = 1024 };
 /* What a mutation does. Otherwise it is the type of another op. */
 enum { NEGATE = -1, NEVER = -2 };
 
+/* What a mutant writes to its parent */
+enum { SURVIVED = 'S', FAILED = 'F' };
+
 typedef struct {
     OP  *op;
     OP  *next;                      /* op_next, before the optimizer */
     U16  type;
+    pid_t owner;                    /* the process that has compiled it */
     bool reached;
     int  count;                     /* of choices, 0 as long as they are not known */
-    struct { int what; bool done; } choices[MAX_CHOICES];
+    struct { int what; bool done, blocked; } choices[MAX_CHOICES];
 } point_t;
 
 static point_t *points;
@@ -44,6 +47,8 @@ static bool     collecting;
 static pid_t    parent;             /* the process of the test file */
 static bool     is_mutant;
 static int      current;            /* in a mutant: what it does */
+static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
+static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
 static char    *report_path;
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
 static peep_t   previous_peep;
@@ -62,6 +67,7 @@ static void add_point(OP *op) {
     point = &points[point_count++];
     Zero(point, 1, point_t);
     point->op = op; point->next = op->op_next; point->type = op->op_type;
+    point->owner = getpid();
     if (point_count * 2 >= slot_count) {
         Size_t i;
         slot_count = slot_count ? slot_count * 2 : 1024;
@@ -197,37 +203,68 @@ static IV elapsed_since(const struct timeval *start) {
     return (now.tv_sec - start->tv_sec) * 1000 + (now.tv_usec - start->tv_usec) / 1000;
 }
 
-/* Waits for the child. The pipe tells at once when it ends, but not always: the child may have closed
- * its end earlier, or a process that it has started may still have it. */
+/* The mutant has a process group of its own, with all that it starts. So Ctrl-C does not reach it. */
+static void on_stop(int signal) {
+    if (running) kill(-running, SIGKILL);
+    stopped_by = signal;
+}
+
+static void end_all(pid_t child) {
+    int status;
+    kill(-child, SIGKILL); kill(child, SIGKILL);
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) ;
+}
+
+/* Waits for the child, which writes SURVIVED at the end of a test that has passed. Anything else is a
+ * failure: it may also run another program, which would end with a success. */
 static const char *result_of(pid_t child, int pipe_end) {
     struct pollfd wanted;
     struct timeval start;
     int status = 0;
+    char verdict = 0;
+    bool is_closed = FALSE;
     wanted.fd = pipe_end; wanted.events = POLLIN; wanted.revents = 0;
     gettimeofday(&start, NULL);
     while (1) {
-        const bool is_closed = wanted.revents != 0;
         const pid_t ended = waitpid(child, &status, WNOHANG);
-        if (ended == child) break;
-        if (ended < 0 && errno != EINTR) return "killed";
-        if (elapsed_since(&start) >= wall_limit) {
-            kill(child, SIGKILL);
-            while (waitpid(child, &status, 0) < 0 && errno == EINTR) ;
-            return "timeout";
+        if (wanted.revents || ended == child) {
+            char got;
+            /* Not blocking. Also a process that the mutant has started may write FAILED. */
+            while (!is_closed) {
+                const ssize_t length = read(pipe_end, &got, 1);
+                if (length == 1) { if (verdict != FAILED) verdict = got; }
+                else if (length == 0) is_closed = TRUE;
+                else if (errno != EINTR) break;
+            }
         }
-        if (is_closed) poll(NULL, 0, 1);
-        else poll(&wanted, 1, 50);
+        if (ended == child) break;
+        if (verdict == FAILED || stopped_by) { end_all(child); return "killed"; }
+        if (elapsed_since(&start) >= wall_limit) { end_all(child); return "timeout"; }
+        if (is_closed || verdict) poll(NULL, 0, 1);
+        else { wanted.revents = 0; poll(&wanted, 1, 50); }
     }
+    kill(-child, SIGKILL); /* what it has started, and did not wait for */
     if (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM) return "timeout";
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? "survived" : "killed";
+    return verdict == SURVIVED ? "survived" : "killed";
+}
+
+/* A mutant could not wait for the processes that the test has started, as they are not its own */
+static bool has_children(void) {
+    siginfo_t info;
+    bool result;
+    dSAVE_ERRNO;
+    result = waitid(P_ALL, 0, &info, WEXITED | WNOHANG | WNOWAIT) == 0 || errno != ECHILD;
+    RESTORE_ERRNO;
+    return result;
 }
 
 /* Returns TRUE in the child */
 static bool try_mutation(pTHX_ point_t *point, int choice) {
     const Size_t index = point - points;
     off_t places[KEPT_FDS];
-    struct sigaction kept, normal;
-    int ends[2], fd;
+    static const int stops[] = { SIGINT, SIGTERM, SIGHUP };
+    struct sigaction kept, kept_stops[C_ARRAY_LENGTH(stops)], normal, stop;
+    int ends[2], fd, i;
     pid_t child;
     dSAVE_ERRNO;
 
@@ -239,12 +276,20 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     Zero(&normal, 1, struct sigaction);
     normal.sa_handler = SIG_DFL; sigemptyset(&normal.sa_mask);
     if (pipe(ends) != 0) { report("error\tpipe: %s\n", strerror(errno)); return FALSE; }
+    fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC); fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+    Zero(&stop, 1, struct sigaction);
+    stop.sa_handler = on_stop; sigemptyset(&stop.sa_mask);
     sigaction(SIGCHLD, &normal, &kept);
+    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &stop, &kept_stops[i]);
 
     child = fork();
     if (child == 0) {
+        setpgid(0, 0);
         close(ends[0]);
+        verdict_end = ends[1];
         sigaction(SIGCHLD, &kept, NULL);
+        for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
         RESTORE_ERRNO;
         become_mutant(aTHX_ point->op, point->choices[choice].what);
         RESTORE_ERRNO;
@@ -253,12 +298,18 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     close(ends[1]);
     if (child < 0) report("error\tfork: %s\n", strerror(errno));
     else {
-        const char *status = result_of(child, ends[0]);
-        report("status\t%" UVuf "\t%d\t%s\n", (UV)index, choice, status);
+        const char *status;
+        setpgid(child, child); /* whoever is first */
+        running = child;
+        status = result_of(child, ends[0]);
+        running = 0;
+        if (!stopped_by) report("status\t%d.%" UVuf "\t%d\t%s\n", (int)point->owner, (UV)index, choice, status);
         for (fd = 0; fd < KEPT_FDS; fd++) if (fd != ends[0] && places[fd] >= 0) lseek(fd, places[fd], SEEK_SET);
     }
     close(ends[0]);
     sigaction(SIGCHLD, &kept, NULL);
+    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
+    if (stopped_by) { const int signal = stopped_by; stopped_by = 0; raise(signal); }
     RESTORE_ERRNO;
     return FALSE;
 }
@@ -273,15 +324,20 @@ static OP *pp_point(pTHX) {
 
     /* In a mutant, and in a process that the test itself has started. What fails there is seen elsewhere. */
     if (getpid() != parent) {
-        if (!is_mutant && point->count) report("elsewhere\t%" UVuf "\n", (UV)(index - 1));
+        if (!is_mutant && point->count) report("elsewhere\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1));
         op->op_ppaddr = PL_ppaddr[point->type];
     }
     else if (point->count) {
-        if (!point->reached) { point->reached = TRUE; report("reached\t%" UVuf "\n", (UV)(index - 1)); }
+        if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
         for (choice = 0; choice < point->count; choice++) {
             if (point->choices[choice].done) continue;
-            if (differs(aTHX_ point, point->choices[choice].what)) { if (try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX); }
-            else left++;
+            if (!differs(aTHX_ point, point->choices[choice].what)) left++;
+            else if (has_children()) {
+                if (!point->choices[choice].blocked) report("blocked\t%d.%" UVuf "\t%d\n", (int)point->owner, (UV)(index - 1), choice);
+                point->choices[choice].blocked = TRUE;
+                left++;
+            }
+            else if (try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX);
         }
         if (!left) op->op_ppaddr = PL_ppaddr[point->type];
     }
@@ -353,6 +409,9 @@ _silence()
     if (fd >= 0) { PerlLIO_dup2(fd, 1); PerlLIO_dup2(fd, 2); if (fd > 2) PerlLIO_close(fd); }
 
 void
-_exit(int status)
+_end(bool has_passed)
   CODE:
-    _exit(status);
+    /* Without the destructors that are left: what they remove is still used by the parent */
+    const char verdict = has_passed ? SURVIVED : FAILED;
+    while (write(verdict_end, &verdict, 1) < 0 && errno == EINTR) ;
+    _exit(has_passed ? 0 : 1);

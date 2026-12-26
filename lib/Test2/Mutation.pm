@@ -114,7 +114,7 @@ sub _merge ($mutants, $is_loaded, $test, $report) {
     my ($error) = map { /\Aerror\t(.+)/ ? $1 : () } @lines;
     return $error if defined $error;
 
-    my %id_of;
+    my (%id_of, %status_of);
     for my $line (@lines) {
         my ($kind, @values) = split /\t/, $line;
         if ($kind eq 'mutation') {
@@ -126,10 +126,13 @@ sub _merge ($mutants, $is_loaded, $test, $report) {
             };
         }
         elsif ($kind eq 'loaded')    { $is_loaded->{ $values[0] } = 1 }
-        elsif ($kind eq 'elsewhere') { _set_status($mutants->{$_}, 'not tried', $test) for $id_of{ $values[0] }->@* }
-        elsif ($kind eq 'reached') { _set_status($mutants->{$_}, 'survived', $test) for $id_of{ $values[0] }->@* }
-        elsif ($kind eq 'status')  { _set_status($mutants->{ $id_of{ $values[0] }[ $values[1] ] }, $values[2], $test) }
+        elsif ($kind eq 'elsewhere') { $status_of{$_} //= 'not tried' for $id_of{ $values[0] }->@* }
+        elsif ($kind eq 'reached')   { $status_of{$_}   = 'survived'  for $id_of{ $values[0] }->@* }
+        # A change would have made a difference, so without a later status it is not known what
+        elsif ($kind eq 'blocked')   { $status_of{ $id_of{ $values[0] }[ $values[1] ] } = 'not tried' }
+        elsif ($kind eq 'status')    { $status_of{ $id_of{ $values[0] }[ $values[1] ] } = $values[2] }
     }
+    _set_status($mutants->{$_}, $status_of{$_}, $test) for sort keys %status_of;
     return;
 }
 
@@ -227,7 +230,8 @@ The changed code has run, and no test has failed.
 
 =item not tried
 
-This code only runs in a process that the test has started. A failure would not be seen there.
+This code only runs in a process that the test has started, or while there is one. A failure would not be
+seen in the first case, and the mutant could not wait for that process in the second.
 
 =item not reached
 

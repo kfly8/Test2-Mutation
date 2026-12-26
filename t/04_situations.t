@@ -3,6 +3,7 @@ use Test2::V0;
 
 use lib 't/lib';
 use Project qw(mutate statuses);
+use File::Temp ();
 
 # The statuses of the mutants of one module, with one test
 my sub mutants ($module, $test) {
@@ -29,6 +30,46 @@ subtest 'how a test ends' => sub {
     is mutants('sub f ($n) { return $n + 1 }', 'use My; subtest a => sub { subtest b => sub { is My::f(1), 2 } };'), ['2:23 + -> - killed'], 'in a subtest';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; is intercept { is My::f(1), 2 }->state->{failed}, 0;'), ['2:23 + -> - killed'], 'in what is intercepted';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; intercept { is My::f(1), 2 }; ok 1;'), ['2:23 + -> - survived'], 'intercepted for nothing';
+};
+
+subtest 'other processes and mutants' => sub {
+    is mutants('sub f ($wait) { if ($wait) { exec $^X, "-e1" } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless killed'], 'another program ends well';
+    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - survived'], 'a process of the mutant ends early';
+use My;
+My::f(1);
+my $pid = fork // die;
+exit 0 if !$pid;
+waitpid $pid, 0;
+is $?, 0;
+PERL
+    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - not tried'], 'while the test has a process';
+use My;
+my $pid = fork // die;
+if (!$pid) { sleep 1; require POSIX; POSIX::_exit(0) }
+My::f(1);
+is waitpid($pid, 0), $pid;
+PERL
+    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - killed'], 'and once it has ended';
+use My;
+my $pid = fork // die;
+if (!$pid) { require POSIX; POSIX::_exit(0) }
+My::f(1);
+is waitpid($pid, 0), $pid;
+is My::f(1), 2;
+PERL
+    is mutants('sub f ($n) { return $n + 1 }', <<'PERL'), ['2:23 + -> - not tried'], 'a module that only another process loads';
+my $pid = fork // die;
+if (!$pid) { require My; require POSIX; POSIX::_exit(My::f(2)) }
+waitpid $pid, 0;
+is $? >> 8, 3;
+PERL
+
+    my $marker = File::Temp->new;
+    local $ENV{MARKER} = $marker->filename;
+    is mutants('sub f ($wait) { if ($wait) { system $^X, "-e", q{sleep 2; open my $out, ">>", shift; print $out "late"}, $ENV{MARKER} } return 1 }',
+        'use My; is My::f(0), 1;'), ['2:16 if -> unless timeout'], 'a program that the mutant waits for';
+    sleep 2;
+    is -s $marker->filename, 0, 'it is stopped too';
 };
 
 subtest 'when the module is loaded' => sub {
@@ -63,14 +104,6 @@ select undef, undef, undef, 0.05;
 is $count, 0;
 local $SIG{CHLD} = 'IGNORE';
 is wait, -1;
-PERL
-    is mutants($module, <<'PERL'), ['2:23 + -> - killed'], 'the processes';
-use My;
-my $pid = fork // die;
-if (!$pid) { require POSIX; POSIX::_exit(My::f(2)) }
-is My::f(1), 2;
-is waitpid($pid, 0), $pid;
-is $? >> 8, 3;
 PERL
     is mutants($module, <<'PERL'), ['2:23 + -> - not tried'], 'code that only runs in another process';
 use My;
@@ -120,6 +153,17 @@ subtest 'other modules of the same name' => sub {
     );
     is statuses($result), [], 'the mock is not changed';
     is $result->{unused}, ['lib/My.pm'], 'and the real one is not loaded';
+};
+
+subtest 'two files of the same name' => sub {
+    my $result = mutate(
+        'lib/My.pm'   => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
+        't/lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n * 2 }\n1;\n",
+        't/my.t'      => "use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
+        { include => ['lib', 't/lib'], files => ['lib/My.pm', 't/lib/My.pm'] },
+    );
+    is statuses($result), ['2:23 + -> - killed'], 'the one that is loaded';
+    is $result->{unused}, ['t/lib/My.pm'], 'and the other one';
 };
 
 subtest 'several files' => sub {
