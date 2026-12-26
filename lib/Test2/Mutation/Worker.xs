@@ -22,7 +22,7 @@
 #  error "Test2::Mutation does not support a Perl built with PERL_RC_STACK"
 #endif
 
-enum { MAX_CHOICES = 3, KEPT_FDS = 64 };
+enum { MAX_CHOICES = 3, KEPT_FDS = 1024 };
 
 /* What a mutation does. Otherwise it is the type of another op. */
 enum { NEGATE = -1, NEVER = -2 };
@@ -42,6 +42,7 @@ static UV      *slots;              /* from the address of an op to the last poi
 static UV       slot_count;
 static bool     collecting;
 static pid_t    parent;             /* the process of the test file */
+static bool     is_mutant;
 static int      current;            /* in a mutant: what it does */
 static char    *report_path;
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
@@ -152,7 +153,7 @@ static bool compare(pTHX_ OP *op, int type, SV **sp, SV *left, SV *right) {
 /* Whether the mutation makes a difference, now that the op is about to run */
 static bool differs(pTHX_ const point_t *point, int what) {
     SV **sp = PL_stack_sp;
-    if (what == NEVER) return cBOOL(SvTRUE(*sp)) == (point->type == OP_AND);
+    if (what == NEVER) return !is_plain(aTHX_ *sp, FALSE) || cBOOL(SvTRUE_nomg_NN(*sp)) == (point->type == OP_AND);
     if (what >= 0 && is_comparison(point->type)) {
         SV *left = sp[-1], *right = sp[0];
         const bool as_number = point->type < OP_SLT || point->type > OP_SNE;
@@ -172,6 +173,7 @@ static OP *pp_condition(pTHX) {
 static void become_mutant(pTHX_ OP *op, int what) {
     struct itimerval limit;
     dSP;
+    is_mutant = TRUE;
     current = what;
     Zero(&limit, 1, struct itimerval);
     limit.it_value.tv_sec = cpu_limit / 1000; limit.it_value.tv_usec = (cpu_limit % 1000) * 1000;
@@ -189,23 +191,34 @@ static void become_mutant(pTHX_ OP *op, int what) {
     else op->op_ppaddr = pp_condition;
 }
 
-/* Waits for the child: it closes its end of the pipe when it ends. */
+static IV elapsed_since(const struct timeval *start) {
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (now.tv_sec - start->tv_sec) * 1000 + (now.tv_usec - start->tv_usec) / 1000;
+}
+
+/* Waits for the child. The pipe tells at once when it ends, but not always: the child may have closed
+ * its end earlier, or a process that it has started may still have it. */
 static const char *result_of(pid_t child, int pipe_end) {
     struct pollfd wanted;
-    struct timeval start, now;
-    IV left = wall_limit;
+    struct timeval start;
     int status = 0;
-    bool stopped = FALSE;
-    wanted.fd = pipe_end; wanted.events = POLLIN;
+    wanted.fd = pipe_end; wanted.events = POLLIN; wanted.revents = 0;
     gettimeofday(&start, NULL);
-    while (poll(&wanted, 1, (int)left) < 0 && errno == EINTR) {
-        gettimeofday(&now, NULL);
-        left = wall_limit - ((now.tv_sec - start.tv_sec) * 1000 + (now.tv_usec - start.tv_usec) / 1000);
-        if (left < 0) left = 0;
+    while (1) {
+        const bool is_closed = wanted.revents != 0;
+        const pid_t ended = waitpid(child, &status, WNOHANG);
+        if (ended == child) break;
+        if (ended < 0 && errno != EINTR) return "killed";
+        if (elapsed_since(&start) >= wall_limit) {
+            kill(child, SIGKILL);
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR) ;
+            return "timeout";
+        }
+        if (is_closed) poll(NULL, 0, 1);
+        else poll(&wanted, 1, 50);
     }
-    if (!wanted.revents) { stopped = TRUE; kill(child, SIGKILL); }
-    while (waitpid(child, &status, 0) < 0 && errno == EINTR) ;
-    if (stopped || (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM)) return "timeout";
+    if (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM) return "timeout";
     return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? "survived" : "killed";
 }
 
@@ -231,7 +244,6 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     child = fork();
     if (child == 0) {
         close(ends[0]);
-        fcntl(ends[1], F_SETFD, FD_CLOEXEC);
         sigaction(SIGCHLD, &kept, NULL);
         RESTORE_ERRNO;
         become_mutant(aTHX_ point->op, point->choices[choice].what);
@@ -259,8 +271,11 @@ static OP *pp_point(pTHX) {
     if (!index) croak("Test2::Mutation: an op without a point");
     point = &points[index - 1];
 
-    /* In a mutant, and in a process that the test itself has started */
-    if (getpid() != parent) op->op_ppaddr = PL_ppaddr[point->type];
+    /* In a mutant, and in a process that the test itself has started. What fails there is seen elsewhere. */
+    if (getpid() != parent) {
+        if (!is_mutant && point->count) report("elsewhere\t%" UVuf "\n", (UV)(index - 1));
+        op->op_ppaddr = PL_ppaddr[point->type];
+    }
     else if (point->count) {
         if (!point->reached) { point->reached = TRUE; report("reached\t%" UVuf "\n", (UV)(index - 1)); }
         for (choice = 0; choice < point->count; choice++) {

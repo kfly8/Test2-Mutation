@@ -7,7 +7,7 @@ use Time::HiRes ();
 
 our $VERSION = "v0.0.1";
 
-my @STATUSES = ('killed', 'timeout', 'survived', 'not reached');
+my @STATUSES = ('killed', 'timeout', 'survived', 'not tried', 'not reached');
 
 sub new ($class, %options) {
     my $self = bless {
@@ -37,11 +37,11 @@ sub _name_of ($self, $path) {
     die "$path: not in " . join(', ', $self->{include}->@*) . "\n";
 }
 
-# Returns { mutants => [{ path, line, column, text, replacement, status, test }], broken => [{ test, reason, output }] }
+# Returns { mutants => [{ path, line, column, text, replacement, status, test }], broken => [{ test, reason, output }], unused => [path] }
 sub run ($self) {
     my $directory = File::Temp->newdir;
     my %name_of   = map { $_ => $self->_name_of($_) } $self->{files}->@*;
-    my (%mutants, @broken);
+    my (%mutants, @broken, %is_loaded);
 
     # First without any mutation: a test that fails cannot notice anything. It also tells how long
     # is too long, and lets the quickest ones begin.
@@ -63,12 +63,12 @@ sub run ($self) {
             (map { ['known', $_] } grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants),
         );
         my ($status) = $self->_run_test($test, "$directory/output", "-MTest2::Mutation::Worker=$configuration");
-        my $reason = $status ? 'it fails when Test2::Mutation watches it' : _merge(\%mutants, $test, $report);
+        my $reason = $status ? 'it fails when Test2::Mutation watches it' : _merge(\%mutants, \%is_loaded, $test, $report);
         push @broken, { test => $test, reason => $reason, output => _read_file("$directory/output") } if $reason;
     }
 
     my @sorted = sort { $a->{path} cmp $b->{path} || $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} || $a->{order} <=> $b->{order} } values %mutants;
-    return { mutants => \@sorted, broken => \@broken };
+    return { mutants => \@sorted, broken => \@broken, unused => [grep { !$is_loaded{$_} } $self->{files}->@*] };
 }
 
 sub _run_test ($self, $test, $output, @options) {
@@ -105,10 +105,10 @@ sub _write_file ($path, @lines) {
     close $out or die "$path: $!";
 }
 
-my %RANK = (killed => 3, timeout => 2, survived => 1, 'not reached' => 0);
+my %RANK = map { $STATUSES[-1 - $_] => $_ } 0 .. $#STATUSES;
 
 # Returns why the report cannot be used, or nothing
-sub _merge ($mutants, $test, $report) {
+sub _merge ($mutants, $is_loaded, $test, $report) {
     open my $in, '<', $report or return;    # it did not load any of the files
     chomp(my @lines = <$in>);
     my ($error) = map { /\Aerror\t(.+)/ ? $1 : () } @lines;
@@ -125,6 +125,8 @@ sub _merge ($mutants, $test, $report) {
                 text => $text, replacement => $replacement, status => 'not reached',
             };
         }
+        elsif ($kind eq 'loaded')    { $is_loaded->{ $values[0] } = 1 }
+        elsif ($kind eq 'elsewhere') { _set_status($mutants->{$_}, 'not tried', $test) for $id_of{ $values[0] }->@* }
         elsif ($kind eq 'reached') { _set_status($mutants->{$_}, 'survived', $test) for $id_of{ $values[0] }->@* }
         elsif ($kind eq 'status')  { _set_status($mutants->{ $id_of{ $values[0] }[ $values[1] ] }, $values[2], $test) }
     }
@@ -223,6 +225,10 @@ The mutant does not end, which a test would not miss either.
 
 The changed code has run, and no test has failed.
 
+=item not tried
+
+This code only runs in a process that the test has started. A failure would not be seen there.
+
 =item not reached
 
 No test runs this code, inside of a sub.
@@ -247,8 +253,8 @@ try it by hand, write the parentheses.
 
 =over 4
 
-=item 1. Each test file runs once, in one process. Perl compiles the code as usual, and
-L<B::SourceMap> tells where each operator of the source is among the ops.
+=item 1. Each test file runs twice: once as it is, and once in the process that the mutants come from. There
+Perl compiles the code as usual, and L<B::SourceMap> tells where each operator of the source is among the ops.
 
 =item 2. When the test reaches an operator for which a change would make a difference, the process
 forks. As long as C<< > >> and C<< >= >> give the same, there is nothing to try.
@@ -293,6 +299,7 @@ The command L<test2-mutation> is the one to use. It is made with:
 
     $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
     $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
+    $result->{unused};     # ['lib/Other.pm', ...], the files that no test loads
 
 =head1 SEE ALSO
 

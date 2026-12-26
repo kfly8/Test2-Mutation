@@ -32,6 +32,7 @@ for my $mutant ($result->{mutants}->@*) {
     my $lines = $source{ $mutant->{path} } //= do { open my $in, '<', $mutant->{path} or die "$mutant->{path}: $!"; [<$in>] };
     say Test2::Mutation->format_mutant($mutant, $lines->[ $mutant->{line} - 1 ]);
 }
+say "$_: no test loads it\n" for $result->{unused}->@*;
 print Test2::Mutation->format_summary($result->{mutants});
 for my $broken ($result->{broken}->@*) {
     my @lines = split /^/, $broken->{output};
@@ -39,7 +40,7 @@ for my $broken ($result->{broken}->@*) {
     print STDERR "\n$broken->{test}: $broken->{reason}\n", map { "    $_" } @lines;
 }
 
-exit($result->{broken}->@* ? 2 : (grep { $_->{status} !~ /\A(?:killed|timeout)\z/ } $result->{mutants}->@*) ? 1 : 0);
+exit($result->{broken}->@* ? 2 : $result->{unused}->@* || (grep { $_->{status} !~ /\A(?:killed|timeout)\z/ } $result->{mutants}->@*) ? 1 : 0);
 
 __END__
 
@@ -92,6 +93,6 @@ Also shows the mutants that the tests have noticed.
 
 =head1 EXIT STATUS
 
-0 when the tests notice all the mutants, 1 when they do not, and 2 when a test could not be used.
+0 when the tests notice all the mutants, 1 when they do not or do not load one of the files, and 2 when a test could not be used.
 
 =cut

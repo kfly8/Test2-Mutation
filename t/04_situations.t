@@ -13,6 +13,9 @@ subtest 'mutants that do not end' => sub {
     is mutants('sub f ($n) { my $i = 0; until ($i == $n) { $i += 1 } return $i }', 'use My; is My::f(3), 3;'), [
         '2:24 until -> never until killed', '2:34 == -> != killed', '2:46 += -> -= timeout',
     ], 'an infinite loop';
+    is mutants('sub f ($wait) { if ($wait) { exec "sleep", 60 } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless timeout'], 'another program';
+    is mutants('sub f ($wait) { if ($wait) { fork or sleep 2; exit 1 } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless killed', '2:34 or -> and not reached'],
+        'it ends, but a process that it has started does not';
     is mutants('sub f ($wait) { if ($wait) { sleep 60 } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless timeout'], 'a long sleep';
 };
 
@@ -30,6 +33,7 @@ subtest 'how a test ends' => sub {
 
 subtest 'when the module is loaded' => sub {
     my $module = 'sub f ($n) { return $n + 1 }';
+    is mutants($module, 'require "./lib/My.pm"; is My::f(1), 2;'), ['2:23 + -> - killed'], 'by its path';
     is mutants($module, 'ok 1; subtest late => sub { require My; is My::f(1), 2 };'), ['2:23 + -> - killed'], 'while the test runs';
     is mutants($module, 'eval q{use My; 1} or die; is My::f(1), 2;'), ['2:23 + -> - killed'], 'in a string eval';
     is mutants("$module\nour \$three = f(2);", 'use My; is $My::three, 3;'), ['2:23 + -> - not reached'], 'what only runs meanwhile is not changed';
@@ -40,13 +44,15 @@ subtest 'when the module is loaded' => sub {
 
 subtest 'what the test shares with the mutants' => sub {
     my $module = 'sub f ($n) { return $n + 1 }';
-    is mutants($module, <<'PERL'), ['2:23 + -> - killed'], 'the place in a file';
+    is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the place in a file';
 use My;
+use Fcntl qw(F_DUPFD);
 open my $in, '<', $0 or die;
-my $first = <$in>;
-is My::f(1), 2;
-my @others = <$in>;
-is scalar(@others), 8, 'the rest';
+open my $far, '<&=', fcntl($in, F_DUPFD, 200) or die;
+sysread $in, my $first, 10;
+My::f(1);
+sysread $far, my $others, 1e6;
+is length $others, (-s $0) - 10, 'the rest';
 PERL
     is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the signals';
 use My;
@@ -66,6 +72,13 @@ is My::f(1), 2;
 is waitpid($pid, 0), $pid;
 is $? >> 8, 3;
 PERL
+    is mutants($module, <<'PERL'), ['2:23 + -> - not tried'], 'code that only runs in another process';
+use My;
+my $pid = fork // die;
+if (!$pid) { require POSIX; POSIX::_exit(My::f(2)) }
+waitpid $pid, 0;
+is $? >> 8, 3;
+PERL
     is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the temporary files';
 use My;
 use File::Temp;
@@ -83,6 +96,11 @@ PERL
 };
 
 subtest 'operands that are no numbers or strings' => sub {
+    is mutants('sub f ($x) { my $n = 0; while ($x) { $n++ } return $n }', <<'PERL'), ['2:24 while -> never while killed'], 'an object that is true three times';
+use My;
+{ package Countdown; use overload bool => sub ($self, @) { $$self-- > 0 }; }
+is My::f(bless \(my $left = 3), 'Countdown'), 3;
+PERL
     is mutants('sub f ($x, $y) { return $x == $y }', <<'PERL'), ['2:27 == -> != killed'], 'objects';
 use My;
 my $count = 0;
@@ -92,6 +110,16 @@ is $count, 1, 'compared only once';
 PERL
     is mutants('no warnings; sub f ($x) { return $x < 1 }', 'use My; ok My::f(undef);'), ['2:36 < -> <= survived', '2:36 < -> >= killed'], 'undef';
     is mutants('sub f ($x) { return $x < 1 }', 'use My; like warning { My::f("a") }, qr/numeric/; '), ['2:23 < -> <= survived', '2:23 < -> >= survived'], 'one warning, not three';
+};
+
+subtest 'other modules of the same name' => sub {
+    my $result = mutate(
+        'lib/My.pm'    => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
+        't/lib/My.pm'  => "package My; use v5.38;\nsub f (\$n) { return \$n * 2 }\n1;\n",
+        't/mock.t'     => "use lib 't/lib'; use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
+    );
+    is statuses($result), [], 'the mock is not changed';
+    is $result->{unused}, ['lib/My.pm'], 'and the real one is not loaded';
 };
 
 subtest 'several files' => sub {

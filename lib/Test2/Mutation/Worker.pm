@@ -36,7 +36,9 @@ sub _watch_require () {
     ${^HOOK}{require__before} = sub {
         my $after = $previous ? $previous->($_[0]) : undef;
         my $name  = $_[0];
-        return $after if $recording || !$files{$name} || exists $INC{$name} || !_is_parent();
+        return $after if $recording || exists $INC{$name} || !_is_parent();
+        # Also "./lib/Price.pm"
+        return $after if !grep { $name eq $_ || $name =~ m{/\Q$_\E\z} } keys %files;
 
         $recording = 1;
         my $from = _collect();
@@ -51,17 +53,38 @@ sub _watch_require () {
     };
 }
 
+# The path to report for a file that was loaded. Another module of the same name, such as a mock in
+# t/lib, is none of ours. The one in blib is a copy.
+sub _path_of ($loaded) {
+    state %found;
+    return $found{$loaded} //= do {
+        my ($path) = grep { _is_same($loaded, $_) } map { $files{$_} } grep { $loaded eq $_ || $loaded =~ m{/\Q$_\E\z} } keys %files;
+        $path // '';
+    };
+}
+
+sub _is_same ($one, $other) {
+    my ($first, $second) = map { join ':', (stat)[0, 1] } $one, $other;
+    return $first eq $second || _content($one) eq _content($other);
+}
+
+sub _content ($path) {
+    open my $in, '<:raw', $path or return '';
+    local $/;
+    return <$in> // '';
+}
+
 sub _aim_all ($from, $addresses, $operators) {
-    my %path_of     = map { defined $INC{$_} ? ($INC{$_} => $files{$_}) : () } keys %files;
-    my %operator_at = map { $_->{address} => $_ } grep { !$_->{unknown} && $path_of{ $_->{file} } } @$operators;
+    my %operator_at = map { $_->{address} => $_ } grep { !$_->{unknown} && _path_of($_->{file}) } @$operators;
 
     open my $out, '>>', $report or die "$report: $!";
+    say $out "loaded\t$_" for grep { length } map { _path_of($_) } grep { defined && !ref } values %INC;
     # From the last one, as the ops of one that is gone may have had the same address
     for my $index (reverse 0 .. $#$addresses) {
         my $operator = delete $operator_at{ $addresses->[$index] } // next;
         my @names;
         for my $mutation (mutations_of($operator)) {
-            my $path = $path_of{ $operator->{file} };
+            my $path = _path_of($operator->{file});
             my $id   = join ':', $path, $operator->@{qw(line column)}, $mutation->{text};
             say $out join "\t", 'mutation', $from + $index, scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
             push @names, $known{$id} ? '' : $mutation->{op};
