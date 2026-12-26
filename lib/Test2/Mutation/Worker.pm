@@ -113,7 +113,8 @@ sub _in_mutant {
 # files. The copy is removed with the report.
 sub _copy_ipc_files ($driver) {
     return if !$driver->isa('Test2::IPC::Driver::Files');
-    my $copy = "$report.ipc-$mutant";
+    state $count = 0;
+    my $copy = "$report.ipc-$mutant-" . $count++;
     mkdir $copy or die "$copy: $!";
     for my $path (glob quotemeta($driver->tempdir) . '/*') {
         open my $out, '>:raw', $copy . $path =~ s{.*(?=/)}{}sr or die "$copy: $!";

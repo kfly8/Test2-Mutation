@@ -21,9 +21,8 @@ my %count;
 
 # In a copy of everything, as a test may put its own lib before the others
 my $copy = File::Temp->newdir;
-system('cp', '-R', '.', "$copy/all") == 0 or die 'cp failed';
+system('cp', '-RL', '.', "$copy/all") == 0 or die 'cp failed';
 chdir "$copy/all" or die $!;
-END { chdir '/' }
 
 for my $mutant ($result->{mutants}->@*) {
     next if $number++ % $parts != $part;
@@ -55,6 +54,7 @@ for my $mutant ($result->{mutants}->@*) {
     else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, $lines[$mutant->{line} - 1]) }
 }
 say join ', ', map { "$count{$_} $_" } sort keys %count;
+chdir '/'; # so that the copy can be removed
 
 sub read_file ($path) {
     open my $in, '<:raw', $path or die "$path: $!";

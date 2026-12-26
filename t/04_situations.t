@@ -145,6 +145,22 @@ local $SIG{USR1} = sub { $count++ };
 kill USR1 => $$;
 is $count, 1;
 PERL
+    is statuses(mutate('lib/My.pm' => "package My; use v5.38;\n$module\n1;\n", 't/my.t' => <<'PERL')), ['2:23 + -> - survived'], 'also with Test::More';
+use v5.38;
+use Test::More;
+use My;
+use POSIX ();
+My::f(1);
+is $$, POSIX::getpid();
+is_deeply [$$], [POSIX::getpid()];
+subtest one => sub { cmp_ok $$, '==', POSIX::getpid() };
+{
+    package Test2::APIClient;
+    sub number { return $$ }
+}
+is Test2::APIClient::number(), POSIX::getpid();
+done_testing;
+PERL
     is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the parent keeps its temporary files';
 use My;
 use File::Temp;

@@ -182,21 +182,44 @@ static OP *pp_condition(pTHX) {
 static pid_t  mutant;
 static MGVTBL process_number;
 
-static bool begins_with(const char *string, const char *start) { return strncmp(string, start, strlen(start)) == 0; }
+static GV *process_number_gv;
+
+static bool is_in(const char *package, const char *parent_package) {
+    const size_t length = strlen(parent_package);
+    return strnEQ(package, parent_package, length) && (!package[length] || strnEQ(package + length, "::", 2));
+}
+
+static bool mentions_process_number(pTHX_ const OP *op) {
+    if ((op->op_type == OP_GVSV || op->op_type == OP_GV) && cGVOPx_gv(op) == process_number_gv) return TRUE;
+    if (op->op_flags & OPf_KIDS) {
+        const OP *kid;
+        for (kid = cUNOPx(op)->op_first; kid; kid = OpSIBLING(kid)) if (mentions_process_number(aTHX_ kid)) return TRUE;
+    }
+    return FALSE;
+}
+
+/* Whether the running statement is one of those that compare. "is $$, 1" also reads it in Test::Builder,
+ * but as an argument. */
+static bool is_comparing_processes(pTHX) {
+    static const char *const packages[] = { "Test::Builder", "Test2::API", "Test2::AsyncSubtest", "Test2::Hub", "Test2::IPC", "Test2::Workflow" };
+    const char *package = CopSTASHPV(PL_curcop);
+    const OP *statement = PL_curcop == &PL_compiling ? NULL : OpSIBLING((const OP *)PL_curcop);
+    int i;
+    if (!package || !statement) return FALSE;
+    for (i = 0; i < (int)C_ARRAY_LENGTH(packages); i++) if (is_in(package, packages[i])) return mentions_process_number(aTHX_ statement);
+    return FALSE;
+}
 
 static int get_process_number(pTHX_ SV *sv, MAGIC *mg) {
     const int result = PL_magic_vtables[want_vtbl_sv].svt_get(aTHX_ sv, mg);
-    const char *package = CopSTASHPV(PL_curcop);
-    int i;
-    /* Not all of Test2, as "is $$, 1" reads it there */
-    static const char *const packages[] = { "Test::Builder", "Test2::API", "Test2::AsyncSubtest", "Test2::Hub", "Test2::IPC", "Test2::Workflow" };
-    if (package && getpid() == mutant)
-        for (i = 0; i < (int)C_ARRAY_LENGTH(packages); i++) if (begins_with(package, packages[i])) sv_setiv(sv, (IV)parent);
+    if (getpid() == mutant && is_comparing_processes(aTHX)) sv_setiv(sv, (IV)parent);
     return result;
 }
 
 static void hide_process(pTHX) {
-    MAGIC *magic = mg_find(get_sv("$", GV_ADD), PERL_MAGIC_sv);
+    MAGIC *magic;
+    process_number_gv = gv_fetchpvs("$", GV_ADD, SVt_PV);
+    magic = mg_find(GvSV(process_number_gv), PERL_MAGIC_sv);
     if (!magic) croak("Test2::Mutation: $$ is not magical");
     mutant = getpid();
     process_number = PL_magic_vtables[want_vtbl_sv];
