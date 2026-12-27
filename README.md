@@ -1,7 +1,7 @@
 # How fast is Test2::Mutation?
 
-GitHub Actions writes this page after each change of [Test2::Mutation](https://github.com/kfly8/Test2-Mutation). The newest results are of [`1d293fd`](https://github.com/kfly8/Test2-Mutation/commit/1d293fd18e9a4b9a0ec5298c584bf066cdced7db)
-on 2026-12-27, on a machine with this processor: Intel(R) Xeon(R) 6975P-C.
+GitHub Actions writes this page after each change of [Test2::Mutation](https://github.com/kfly8/Test2-Mutation). The newest results are of [`5745496`](https://github.com/kfly8/Test2-Mutation/commit/5745496db79de5a326eae923b02ff2c95fcefce8)
+on 2026-12-27, on a machine with this processor: AMD EPYC 9V45 96-Core Processor.
 
 ## Well-known distributions from CPAN
 
@@ -11,10 +11,34 @@ With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 | Distribution | Noticed | Tests alone | `-j 1` | `-j 4` |
 | --- | ---: | ---: | ---: | ---: |
-| Try-Tiny-0.32 | 15 of 15 | 0.43 s | 0.52 s | 0.25 s |
-| HTTP-Date-6.08 | 77 of 95 | 0.28 s | 0.75 s | 0.53 s |
-| URI-5.40 | 792 of 920 | 2.08 s | 12 s | 4.73 s |
-| Moo-2.005005 | 343 of 434 | 2.50 s | 18 s | 8.15 s |
+| Try-Tiny-0.32 | 15 of 15 | 0.40 s | 0.49 s | 0.24 s |
+| HTTP-Date-6.08 | 77 of 95 | 0.25 s | 0.69 s | 0.49 s |
+| URI-5.40 | 792 of 920 | 1.91 s | 11 s | 4.72 s |
+| Moo-2.005005 | 343 of 434 | 2.28 s | 16 s | 7.87 s |
+
+## The same logic in Perl and JavaScript
+
+[StrykerJS](https://stryker-mutator.io/) is a widely used tool for JavaScript. Like Test2::Mutation, it keeps the tests loaded, runs only the
+ones that reach a mutant, and counts to find loops that never end. So both should need about the same time for the same work.
+
+This is a small library for dates, written twice, function by function, and with the same tests:
+[Calendar.pm](https://github.com/kfly8/Test2-Mutation/blob/main/author/benchmark/perl/calendar/lib/Calendar.pm) and
+[calendar.mjs](https://github.com/kfly8/Test2-Mutation/blob/main/author/benchmark/javascript/calendar/src/calendar.mjs).
+
+|  | Test2::Mutation 0.0.1 | StrykerJS 10.2.0 | Devel::Mutator 0.03 |
+| --- | ---: | ---: | ---: |
+| Mutants | 157 | 143 | 104 |
+| Noticed | 150 (96%) | 137 (96%) | 101 (97%) |
+| Tests alone | 0.05 s | 0.24 s | 0.05 s |
+| One at a time | 0.67 s | 1.18 s | 11 s |
+| 4 at a time | 0.67 s | 1.50 s | - |
+| Waiting | - | - | 50 s |
+
+Test2::Mutation and StrykerJS change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments.
+Test2::Mutation also changes the conditions of `if`, `?:` and loops. StrykerJS has more kinds of changes, which are turned off here.
+
+[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) runs all tests again for each mutant, one after the other. It has fewer changes for an operator, so there are fewer
+mutants. When one never ends, it waits for 10 seconds. "Waiting" is the sum of these, and not a part of its time above.
 
 ## With Devel::Mutator
 
@@ -23,8 +47,8 @@ Test2::Mutation starts the tests once, and forks where a change first makes a di
 
 | Distribution | Tests alone | Test2::Mutation 0.0.1 | Mutants | Devel::Mutator 0.03 | Mutants | Waiting |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Try-Tiny-0.32 | 0.43 s | 0.52 s | 15 | 5.07 s | 11 | - |
-| HTTP-Date-6.08 | 0.28 s | 0.75 s | 95 | 14 s | 50 | 10 s |
+| Try-Tiny-0.32 | 0.40 s | 0.49 s | 15 | 4.51 s | 11 | - |
+| HTTP-Date-6.08 | 0.25 s | 0.69 s | 95 | 12 s | 50 | 10 s |
 
 Both do one mutant after the other here. They do not change the same things: Devel::Mutator also changes the code outside of
 subs, and has fewer changes for an operator. "Waiting" is for mutants that never end, 10 seconds for each. It is not a part of the
@@ -39,11 +63,11 @@ ideas of what to change, so the last column has the time for one mutant, one aft
 | Tool | Version | Language | Noticed | Tests alone | One at a time | 4 at a time | For each mutant |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Test2::Mutation | 0.0.1 | Perl | 57 of 64 | 0.04 s | 0.22 s | 0.22 s | 3 ms |
-| StrykerJS | 10.2.0 | JavaScript | 113 of 123 | 0.25 s | 1.14 s | 1.32 s | 9 ms |
-| mutmut | 3.10.0 | Python | 83 of 92 | 0.35 s | 3.44 s | 1.95 s | 37 ms |
-| Devel::Mutator | 0.03 | Perl | 33 of 34 | 0.04 s | 3.08 s | - | 90 ms |
-| Infection | 0.35.16 | PHP | 110 of 118 | 0.11 s | 13 s | 5.12 s | 107 ms |
-| cosmic-ray | 8.9.0 | Python | 261 of 308 | 0.35 s | 92 s | - | 299 ms |
+| StrykerJS | 10.2.0 | JavaScript | 113 of 123 | 0.25 s | 1.07 s | 1.25 s | 9 ms |
+| mutmut | 3.10.0 | Python | 83 of 92 | 0.30 s | 3.43 s | 1.89 s | 37 ms |
+| Devel::Mutator | 0.03 | Perl | 33 of 34 | 0.04 s | 2.91 s | - | 86 ms |
+| Infection | 0.35.16 | PHP | 110 of 118 | 0.11 s | 13 s | 5.10 s | 108 ms |
+| cosmic-ray | 8.9.0 | Python | 261 of 308 | 0.30 s | 77 s | - | 251 ms |
 
 "-" is for the tools that cannot do this on their own.
 
@@ -56,6 +80,7 @@ Of Test2::Mutation, with `-j 1` / `-j 4`. The machines are not always the same, 
 
 | Date | Commit | Processor | The small library | Try-Tiny-0.32 | HTTP-Date-6.08 | URI-5.40 | Moo-2.005005 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-12-27 | [`5745496`](https://github.com/kfly8/Test2-Mutation/commit/5745496db79de5a326eae923b02ff2c95fcefce8) | AMD EPYC 9V45 96-Core Processor | 0.22 s / 0.22 s | 0.49 s / 0.24 s | 0.69 s / 0.49 s | 11 s / 4.72 s | 16 s / 7.87 s |
 | 2026-12-27 | [`1d293fd`](https://github.com/kfly8/Test2-Mutation/commit/1d293fd18e9a4b9a0ec5298c584bf066cdced7db) | Intel(R) Xeon(R) 6975P-C | 0.22 s / 0.22 s | 0.52 s / 0.25 s | 0.75 s / 0.53 s | 12 s / 4.73 s | 18 s / 8.15 s |
 | 2026-12-27 | [`d05856a`](https://github.com/kfly8/Test2-Mutation/commit/d05856a684b78672a6631cdcf37ed95dd39d8388) | AMD EPYC 9V74 80-Core Processor | 0.27 s / 0.27 s | 0.67 s / 0.32 s | 0.94 s / 0.66 s | 16 s / 6.51 s | 22 s / 10 s |
 | 2026-12-27 | [`87ca93b`](https://github.com/kfly8/Test2-Mutation/commit/87ca93b38fc0b5531efa7a7bf9f86dd4c83f8044) | INTEL(R) XEON(R) PLATINUM 8573C | 0.26 s / 0.26 s | 0.65 s / 0.32 s | 0.91 s / 0.64 s | 15 s / 6.56 s | 24 s / 11 s |
@@ -67,7 +92,7 @@ Of Test2::Mutation, with `-j 1` / `-j 4`. The machines are not always the same, 
 
 [measure.pl](https://github.com/kfly8/Test2-Mutation/blob/main/author/benchmark/measure.pl) runs each command in a new container without a network, and nothing else
 at the same time. The times are of the whole command, from its start to its end, without the start of the container. They
-are the median of 5 runs for the tests alone and the small library with Test2::Mutation and StrykerJS, and of 3 runs for
+are the median of 5 runs for the tests alone and the small libraries with Test2::Mutation and StrykerJS, and of 3 runs for
 the distributions from CPAN with Test2::Mutation. The others run once, as they take long. To try it with Docker:
 
 ```
