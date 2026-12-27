@@ -254,7 +254,7 @@ Test2::Mutation - Find what the tests do not notice
 
 =head1 SYNOPSIS
 
-In the directory of a distribution, with tests that use L<Test::More> or L<Test2::V0>:
+In the directory of a distribution:
 
     # Change the modules in lib, one operator at a time, and run the tests in t
     test2-mutation
@@ -281,7 +281,7 @@ L<test2-mutation> has all the options.
 
 Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
 the code a little, and runs the tests again. When none fails, either a test is missing, or the code
-does not matter.
+does not matter. The tests can use L<Test::More> or L<Test2::V0>.
 
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
 nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS> and L</HOW LONG IT TAKES>.
