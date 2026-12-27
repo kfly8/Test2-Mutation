@@ -109,7 +109,14 @@ PERL
 
 subtest 'more than once' => sub {
     my $busy = 'my $end = 0.3 + (times)[0]; while ((times)[0] < $end) { 1 for 1 .. 10000 }';
-    is [run_test("use My; is My::f(1), 2; $busy ok 1; done_testing;\n")], [2, '2:23 + -> - killed'], 'a slow test gets its mutants later';
+    is [run_test("use My; ok 1; is My::f(1), 2; $busy done_testing;\n")], [2, '2:23 + -> - killed'], 'a slow test gets its mutants later';
+    is [run_files(
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\nsub g (\$n) { while (\$n) { \$n-- } return 1 }\n1;\n",
+        't/a.t'     => "use Test2::V0; use My; ok 1; is My::f(1), 2; $busy is My::g(0), 1; done_testing;\n",
+        't/b.t'     => "use Test2::V0; use My; ok 1; is My::f(1), 2; done_testing;\n",
+    )], [2, '2:23 + -> - killed', '3:13 while -> never while survived'], 'what the recorder alone has reached';
+    is [run_test("use My; ok 1; pipe my \$in, my \$out or die; ok My::f(1) < 5; $busy syswrite \$out, 'x'; END { sysread \$in, my \$got, 1 } done_testing;\n", { patience => 0.5 })],
+        [2, '2:23 + -> - survived'], 'one that waits at its end, when it is left';
     is [run_files(
         'lib/My.pm' => $module,
         't/a.t'     => "use Test2::V0; use My; is My::f(1), 2; $busy done_testing;\n",

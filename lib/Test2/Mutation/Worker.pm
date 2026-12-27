@@ -170,7 +170,8 @@ sub _is_worth_it ($rest, $elapsed) {
     my $result     = read_report($report);
     my $has_failed = $rest < 0 || $result->{error};
     if ($has_failed || $rest > $quick) {
-        _report('outcome', $has_failed ? 'failed' : 'later');
+        # What the test does at its end may not take long now
+        _report('outcome', $has_failed ? 'failed' : 'later', $patience);
         $is_leaving = 1;
         return 0;
     }
