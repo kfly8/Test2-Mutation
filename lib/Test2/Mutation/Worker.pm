@@ -15,7 +15,6 @@ my @places;    # of the points, for %seen
 my $report;
 my ($timeout, $patience) = (0, 0);
 my $quick;     # how long the rest of the test may take, to try the mutants now
-my $is_exact = 0;
 my $is_leaving = 0;
 my $mutant = 0;    # its process
 
@@ -33,7 +32,6 @@ sub import ($class, $configuration = undef) {
         elsif ($key eq 'report')  { $report = $values[0] }
         elsif ($key eq 'timeout')  { $timeout = $values[0] }
         elsif ($key eq 'patience') { $patience = $values[0] }
-        elsif ($key eq 'exact')    { $is_exact = 1 }
         # One of these. The last one tells how long the test takes without mutations.
         elsif ($key eq 'record')  { $is_recording = 1 }
         elsif ($key eq 'split')   { $is_recording = 1; $quick = $values[0] }
@@ -178,7 +176,7 @@ sub _is_worth_it ($rest, $elapsed) {
     my $seconds = 0;
     $seconds += $_ for times;
     _start_trying($seconds, $elapsed);
-    %seen = $result->{seen}->%* if !$is_exact;
+    %seen = $result->{seen}->%*;
     _expect($_, ($seen{ $places[$_] // '' } // [-1, -1])->@*) for 0 .. $#places;
     return 1;
 }

@@ -89,12 +89,11 @@ sub run ($self) {
         my ($result, $status, $times) = $run->(
             $test,
             @limits,
-            ['split', QUICK],
-            ($self->{exact} ? ['exact'] : ()),
+            $self->{exact} ? ['record'] : ['split', QUICK],
             (map { ['known', $_] } $known->()),
         );
         # Without a recorder there was no mutant to start
-        my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : 'tried');
+        my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : $self->{exact} ? 'recorded' : 'tried');
         $outcome = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($status || $result->{error});
         if ($outcome eq 'failed') {
             # The test may not like to go on in another process

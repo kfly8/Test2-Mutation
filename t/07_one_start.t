@@ -36,7 +36,11 @@ subtest 'once' => sub {
 
     my $leaking = "use My; my \$kept; subtest one => sub { \$kept = My::f(1); ok 1 }; subtest two => sub { is \$kept, 2 }; done_testing;\n";
     is [run_test($leaking)],                 [1, '2:23 + -> - survived'], 'what comes after the last subtest does not matter';
-    is [run_test($leaking, { exact => 1 })], [1, '2:23 + -> - killed'],   'but with "exact"';
+    is [run_test($leaking, { exact => 1 })], [2, '2:23 + -> - killed'],   'but with "exact"';
+
+    my $removing = "use My; use File::Temp; my \$path = File::Temp->new->filename; { open my \$out, '>', \$path or die } ok 1; my \$two = My::f(1); is \$two, 2 if unlink \$path; done_testing;\n";
+    is [run_test($removing)],                 [1, '2:23 + -> - survived'], 'a check that only the first process does';
+    is [run_test($removing, { exact => 1 })], [2, '2:23 + -> - killed'],   'nor is that a matter with "exact"';
 };
 
 subtest 'where the first mutant starts' => sub {

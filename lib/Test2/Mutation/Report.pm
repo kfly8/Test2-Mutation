@@ -59,11 +59,12 @@ sub read_report ($path) {
     # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
     $result{differs} = $is_complete ? \%is_different : { %is_reached, %is_recorded };
     # Without any mutant to try, there is only that one
-    %is_reached = (%is_reached, %is_recorded) if ($result{outcome} // '') ne 'tried';
+    my $is_trying = ($result{outcome} // '') eq 'tried';
+    %is_reached = (%is_reached, %is_recorded) if !$is_trying;
     # A mutant that is reached and not tried would have done the same, unless something was in the way, or only
     # another process gets there
     for my $id (keys $result{mutants}->%*) {
-        my $is_missed = $is_blocked{$id} || !$is_reached{$id} && ($is_recorded{$id} || $is_elsewhere{$id});
+        my $is_missed = $is_blocked{$id} || $is_trying && $is_different{$id} || !$is_reached{$id} && ($is_recorded{$id} || $is_elsewhere{$id});
         $result{status}{$id} = $tried{$id} // ($is_missed ? 'not tried' : $is_reached{$id} ? 'survived' : 'not reached');
     }
     return \%result;
