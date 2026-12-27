@@ -84,8 +84,9 @@ The same as C<-I blib/lib -I blib/arch>, for a module in XS.
 
 =item -j, --jobs NUMBER
 
-How many test files run at the same time, by default 1. As with C<prove -j>, they must not get in the way of each
-other, such as by a file or a port that several of them use.
+How many processes run tests at the same time, by default 1. As with C<prove -j>, the tests must not get in the way of
+each other, such as by a file or a port that several of them use. A slow test also runs several times at once. When it
+fails then, it runs again on its own.
 
 =item --timeout SECONDS
 

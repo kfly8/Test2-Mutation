@@ -14,6 +14,7 @@
 #include "XSUB.h"
 
 #include <poll.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -45,7 +46,7 @@ typedef struct {
     IV   visits;
     int  last_subtest;
     /* "matters" once it has made a difference in a run without mutations */
-    struct { int what; bool done, blocked, matters; } choices[MAX_CHOICES];
+    struct { int what; IV number; bool done, blocked, matters; } choices[MAX_CHOICES];
 } point_t;
 
 static point_t *points;
@@ -62,6 +63,11 @@ static int      verdict_end = -1;   /* in a mutant: where it tells what the test
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
 static bool is_stopping;
 static bool is_recording;           /* what happens without mutations */
+/* Shared with the other processes that try mutants at the same time. Each test file has two rows, with a byte for each
+ * mutant: whether one of its processes has taken it, and whether it was noticed there. */
+static char *marks;
+static bool *is_own;                /* for each mutant, whether this process has taken it */
+static Size_t mark_count, mark_rows, own_row;
 static bool can_split;              /* the first mutant may start from here, see split() */
 static int  subtest;                /* how many there were, without the ones inside of others */
 static bool is_in_subtest;
@@ -463,7 +469,11 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     }
     if (child > 0) {
         const char *status = result_of(child, kept.ends[0]);
-        if (!stopped_by) report("status\t%d.%" UVuf "\t%d\t%s\n", (int)point->owner, (UV)index, choice, status);
+        if (!stopped_by) {
+            const IV number = point->choices[choice].number;
+            report("status\t%d.%" UVuf "\t%d\t%s\n", (int)point->owner, (UV)index, choice, status);
+            if (marks && number >= 0 && strNE(status, "survived")) ((volatile char *)marks)[(2 * own_row + 1) * mark_count + number] = 1;
+        }
         put_back(&kept, FALSE);
     }
     RESTORE_ERRNO;
@@ -546,6 +556,23 @@ static bool record(pTHX_ point_t *point) {
     return is_due;
 }
 
+/* Returns whether this process is the one to try it */
+static bool take(point_t *point, int choice) {
+    const IV number = point->choices[choice].number;
+    Size_t row;
+    bool is_free = TRUE;
+    /* Once more when the test loads the file again, whatever has happened to the first one */
+    if (!marks || number < 0 || is_own[number]) return TRUE;
+    for (row = 0; is_free && row < mark_rows; row++) is_free = !((volatile char *)marks)[(2 * row + 1) * mark_count + number];
+    if (is_free && __sync_bool_compare_and_swap(&marks[2 * own_row * mark_count + number], 0, 1)) {
+        is_own[number] = TRUE;
+        return TRUE;
+    }
+    point->choices[choice].done = TRUE;
+    report("left\t%d.%" UVuf "\t%d\n", (int)point->owner, (UV)(point - points), choice);
+    return FALSE;
+}
+
 static OP *pp_point(pTHX) {
     OP *op = PL_op;
     const UV index = *slot_of(op);
@@ -569,7 +596,7 @@ static OP *pp_point(pTHX) {
                 report_blocked(point, choice);
                 left++;
             }
-            else if (try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX);
+            else if (take(point, choice) && try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX);
         }
         if (!left) op->op_ppaddr = PL_ppaddr[point->type];
     }
@@ -596,6 +623,21 @@ void
 _set_limits(IV cpu, IV wall)
   CODE:
     cpu_limit = cpu; wall_limit = wall;
+
+void
+_share(const char *path, UV count, UV rows, UV row)
+  CODE:
+    const int fd = open(path, O_RDWR);
+    void *shared = fd < 0 ? MAP_FAILED : mmap(NULL, 2 * rows * count, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (shared == MAP_FAILED) croak("%s: %s", path, strerror(errno));
+    close(fd);
+    marks = (char *)shared; mark_count = count; mark_rows = rows; own_row = row;
+    Newxz(is_own, count, bool);
+
+void
+_number(UV index, int choice, IV number)
+  CODE:
+    points[index].choices[choice].number = number;
 
 UV
 _collect()
@@ -631,6 +673,7 @@ _aim(UV index, ...)
             if (what == MAXO) croak("No op is called %s", name);
         }
         point->choices[i].what = what;
+        point->choices[i].number = -1;
     }
     point->count = items - 1;
     /* A process that has started meanwhile reports the points as its own */

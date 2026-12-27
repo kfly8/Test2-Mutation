@@ -44,8 +44,24 @@ The steps:
 4. When there is nothing left to try, `op_ppaddr` is the one of the op again. The rest of the test runs at
    full speed.
 
+## Several at the same time
+
 With `-j` several test files run at the same time. This does not change what happens in each of them, only the order.
-A mutant that two of them try at the same time is tried twice.
+
+One slow test file may have most of the work. When it starts again for its mutants, it does so in several processes, if
+these mutants take much longer than the test itself. All of them run the whole test, and a mutant is for the first one that gets to it. So
+nobody has to know before how long each mutant takes. It is as if the test ran several times at once: a parent that went
+on while its mutants are running would change files, or remove them, under their eyes.
+
+The processes share a file in memory (`Test2::Mutation::Marks`). Each test file has two rows, with a byte for each
+mutant: whether it was taken, and whether it was noticed. A mutant that any test has noticed is left out at once.
+
+- When one of the processes fails, nothing of that test counts, and it runs again in a single one. It may use a file or
+  a port of which there is only one.
+- When that fails as well, the test cannot be used, and its row of what was noticed is cleared. Another test may have
+  left a mutant out because of that. Those tests start once more, for these mutants.
+- With `-j` a test is also a slow one when its mutants would take more than 3 seconds, as in the first round every test
+  has only one process.
 
 ## In the child that records
 
@@ -101,14 +117,13 @@ A mutant that two of them try at the same time is tried twice.
 - `t/03_random.t` makes expressions at random, and computes for each mutant whether the test can notice.
 - `t/04_situations.t` has what may go wrong with processes, files, signals and modules loaded late.
 - `t/06_less_work.t` has what is left out to be quick, and what `--exact` finds then.
-- `t/08_jobs.t` runs several test files at the same time, and expects the same.
+- `t/08_jobs.t` runs several test files at the same time, and expects the same. `t/09_share.t` does that with one.
 - `t/07_one_start.t` counts how often perl starts. Without that, starting again would hide what goes wrong in the
   child that records.
 - `author/compare.pl` does the same as the first one for any distribution.
 
 ## Not done yet
 
-- A single test file in several processes at the same time.
 - A comment to leave out a mutant that does the same as the original.
 - Reports for other tools, such as the format of
   [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements).

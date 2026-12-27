@@ -15,7 +15,7 @@ sub rank_of ($status) {
 
 # What Test2::Mutation::Worker has written
 sub read_report ($path) {
-    my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {});
+    my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {}, left => {});
     my (%ids_of, %tried, %is_blocked, %is_reached, %is_recorded, %is_elsewhere, %is_different, $is_complete, $is_in_recorder);
     # None when the test did not load any of the files
     open my $in, '<', $path or return \%result;
@@ -44,6 +44,7 @@ sub read_report ($path) {
             $seen->[0] = $visits       if $visits > $seen->[0];
             $seen->[1] = $last_subtest if $last_subtest < 0 || $seen->[1] >= 0 && $last_subtest > $seen->[1];
         }
+        elsif ($kind eq 'left')      { $result{left}{ $ids_of{ $values[0] }[ $values[1] ] } = 1 }
         elsif ($kind eq 'blocked')   { $is_blocked{ $ids_of{ $values[0] }[ $values[1] ] } = 1 }
         elsif ($kind eq 'reached')   { ($is_in_recorder ? \%is_recorded : \%is_reached)->{$_} = 1 for $ids_of{ $values[0] }->@* }
         elsif ($kind eq 'elsewhere') { $is_elsewhere{$_} = 1 for $ids_of{ $values[0] }->@* }
@@ -51,7 +52,7 @@ sub read_report ($path) {
         elsif ($kind eq 'error')     { $result{error} //= $values[0] }
         # What follows, up to the outcome, was in another process than the one that tries the mutants
         elsif ($kind eq 'recorder')  { ($result{recorder}, $is_in_recorder) = ($values[0], 1) }
-        elsif ($kind eq 'outcome')   { ($result{outcome}, $result{longest}, $is_in_recorder) = (@values, 0) }
+        elsif ($kind eq 'outcome')   { ($is_in_recorder, @result{qw(outcome longest rest)}) = (0, @values) }
         elsif ($kind eq 'end')       { $is_complete = 1 }
     }
     # Nobody knows in which subtest a process of the test was there
@@ -64,9 +65,11 @@ sub read_report ($path) {
     # A mutant that is reached and not tried would have done the same, unless something was in the way, or only
     # another process gets there
     for my $id (keys $result{mutants}->%*) {
+        next if $result{left}{$id} && !$tried{$id};    # the status is the one of another process
         my $is_missed = $is_blocked{$id} || $is_trying && $is_different{$id} || !$is_reached{$id} && ($is_recorded{$id} || $is_elsewhere{$id});
         $result{status}{$id} = $tried{$id} // ($is_missed ? 'not tried' : $is_reached{$id} ? 'survived' : 'not reached');
     }
+    $result{tried} = \%tried;
     return \%result;
 }
 
