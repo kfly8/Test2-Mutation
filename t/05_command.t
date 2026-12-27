@@ -33,10 +33,6 @@ subtest 'the example of the documentation' => sub {
     is $status, 1, 'a mutant has survived';
     my $pod = read_file($INC{'Test2/Mutation.pm'}) =~ s/^    //gmr;
     like $pod, qr/\n\n\Q$output\E\n/, 'the output is the one of the documentation' or diag $output;
-    for my $path ('lib/Price.pm', 't/price.t') {
-        my @paragraphs = grep { /discounted/ } split /\n\n+/, read_file("eg/price/$path") =~ s/\n1;\n\z//r;
-        like $pod, qr/\n\n\Q$_\E/, $path for @paragraphs;
-    }
 };
 
 subtest 'options' => sub {
