@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="302" viewBox="0 0 760 302" role="img" aria-labelledby="title description">
+<title id="title">Time for one mutant</title>
+<desc id="description">Test2::Mutation 6 ms, StrykerJS 7 ms, Infection 364 ms, cosmic-ray 371 ms, mutmut 376 ms, Devel::Mutator 1,281 ms</desc>
+<style>
+text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #191919 }
+.title { font-size: 17px; font-weight: 600 }
+.small, .language { font-size: 12px; font-weight: 400; fill: #666 }
+.number { font-variant-numeric: tabular-nums }
+text.this { font-weight: 600 }
+path.this { fill: #257de0 }
+path.other { fill: #b3b3b3 }
+.axis { stroke: #c2c2c2; fill: none }
+</style>
+<rect x="0.5" y="0.5" width="759" height="301" rx="8" fill="#fff" stroke="#e7e7e7"/>
+<text class="title" x="24" y="32">Time for one mutant</text>
+<text class="small" x="24" y="52">The same small library and tests in each language, one mutant after the other. Shorter is better.</text>
+<text class="name this" x="24" y="89">Test2::Mutation <tspan class="language">Perl</tspan></text>
+<path class="this" d="M232 76 h0.00 a2.19 2.19 0 0 1 2.19 2.19 v11.63 a2.19 2.19 0 0 1 -2.19 2.19 h-0.00 z"/>
+<text class="number this" x="242.2" y="89">6 ms</text>
+<text class="name other" x="24" y="121">StrykerJS <tspan class="language">JavaScript</tspan></text>
+<path class="other" d="M232 108 h0.00 a2.31 2.31 0 0 1 2.31 2.31 v11.39 a2.31 2.31 0 0 1 -2.31 2.31 h-0.00 z"/>
+<text class="number other" x="242.3" y="121">7 ms</text>
+<text class="name other" x="24" y="153">Infection <tspan class="language">PHP</tspan></text>
+<path class="other" d="M232 140 h119.93 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-119.93 z"/>
+<text class="number other" x="363.9" y="153">364 ms</text>
+<text class="name other" x="24" y="185">cosmic-ray <tspan class="language">Python</tspan></text>
+<path class="other" d="M232 172 h122.29 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-122.29 z"/>
+<text class="number other" x="366.3" y="185">371 ms</text>
+<text class="name other" x="24" y="217">mutmut <tspan class="language">Python</tspan></text>
+<path class="other" d="M232 204 h124.08 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-124.08 z"/>
+<text class="number other" x="368.1" y="217">376 ms</text>
+<text class="name other" x="24" y="249">Devel::Mutator <tspan class="language">Perl</tspan></text>
+<path class="other" d="M232 236 h432.00 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-432.00 z"/>
+<text class="number other" x="676.0" y="249">1,281 ms</text>
+<path class="axis" d="M231.5 70 V258"/>
+<text class="small" x="24" y="286">Measured by GitHub Actions on 2026-12-27</text>
+</svg>
