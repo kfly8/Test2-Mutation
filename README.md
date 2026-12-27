@@ -5,7 +5,7 @@ Test2::Mutation - Find what the tests do not notice
 
 # SYNOPSIS
 
-In the directory of a distribution:
+In the directory of a distribution, with tests that use [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0):
 
 ```
 # Change the modules in lib, one operator at a time, and run the tests in t

@@ -254,7 +254,7 @@ Test2::Mutation - Find what the tests do not notice
 
 =head1 SYNOPSIS
 
-In the directory of a distribution:
+In the directory of a distribution, with tests that use L<Test::More> or L<Test2::V0>:
 
     # Change the modules in lib, one operator at a time, and run the tests in t
     test2-mutation
