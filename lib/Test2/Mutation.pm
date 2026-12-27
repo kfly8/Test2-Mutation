@@ -366,6 +366,18 @@ It depends on the tests. These are some well-known distributions with their own 
 GitHub Actions measures this after each change. The numbers, and how they are measured, are on
 L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
+Most of this comes from how the mutants start. L<Devel::Mutator> writes each change to the file, and runs all tests again.
+So it takes about as long as the tests for each mutant, or longer. Here the tests start once, and a mutant only runs what is left of a
+test:
+
+                       Tests alone   Test2::Mutation       Devel::Mutator
+    Try::Tiny 0.32     0.7 s         0.9 s, 15 mutants     8.5 s, 11 mutants
+    HTTP::Date 6.08    0.5 s         1.3 s, 95 mutants     23 s, 50 mutants
+
+Both do one mutant after the other here, on a machine of GitHub Actions in December 2026. They do not change the same things:
+Devel::Mutator also changes the code outside of subs. One of its mutants of HTTP::Date never ends, and the 10 seconds that it waits
+for this one are not in the table.
+
 A module with thousands of lines can take minutes. For a pull request, C<--in-diff> only changes the lines of a diff:
 
     git diff --merge-base main | test2-mutation --in-diff -
