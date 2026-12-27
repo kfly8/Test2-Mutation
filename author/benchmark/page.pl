@@ -104,7 +104,7 @@ With their own tests. "Tests alone" is one run of `prove -lr t`.
 @{[ head('Distribution', '>Noticed', '>Tests alone', '>`-j 1`', ">`-j $jobs`") ]}$distributions
 $same_logic## With other tools for Perl
 
-[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) and [App::Test::Generator](https://metacpan.org/pod/App::Test::Generator) write each change to the file, and run all tests again. So each mutant takes at least as long as the tests.
+[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) and [App::Test::Generator](https://metacpan.org/pod/App::Test::Generator) write each change to the file, and run all tests again. So each mutant takes about as long as the tests, or longer.
 Test2::Mutation starts the tests once, and forks where a change first makes a difference. Only the rest of the test runs again.
 
 @{[ head('Distribution', 'Tool', '>Noticed', '>Time', '>Waiting') ]}$rewritten
