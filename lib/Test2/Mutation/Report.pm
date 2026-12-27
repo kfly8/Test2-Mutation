@@ -56,7 +56,7 @@ sub read_report ($path) {
         elsif ($kind eq 'end')       { $is_complete = 1 }
     }
     # Nobody knows in which subtest a process of the test was there
-    $result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} }[1] = -1 for keys %is_elsewhere;
+    ($result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} } //= [0, 0])->[1] = -1 for keys %is_elsewhere;
     # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
     $result{differs} = $is_complete ? \%is_different : { %is_reached, %is_recorded };
     # Without any mutant to try, there is only that one
