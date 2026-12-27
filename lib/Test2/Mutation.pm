@@ -266,7 +266,9 @@ the code a little, and runs the tests again. When none fails, either a test is m
 does not matter.
 
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
-nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS>.
+nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS>. This page compares it with
+the tools of other languages, and is written again after each change:
+L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
 The files are never written to. The places come from L<B::SourceMap>.
 
