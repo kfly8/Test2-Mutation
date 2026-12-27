@@ -30,6 +30,7 @@ subtest 'how a test ends' => sub {
     is mutants('sub f ($n) { return $n + 1 }', 'use My; subtest a => sub { subtest b => sub { is My::f(1), 2 } };'), ['2:23 + -> - killed'], 'in a subtest';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; is intercept { is My::f(1), 2 }->state->{failed}, 0;'), ['2:23 + -> - killed'], 'in what is intercepted';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; intercept { is My::f(1), 2 }; ok 1;'), ['2:23 + -> - survived'], 'intercepted for nothing';
+    is mutants('sub f ($n) { return $n + 1 }', 'use My; intercept { subtest a => sub { is My::f(1), 2 } }; ok 1;'), ['2:23 + -> - survived'], 'also in a subtest';
 };
 
 subtest 'other processes and mutants' => sub {
@@ -223,6 +224,20 @@ print $buffered "two\n";
 close $buffered;
 ok -s "$directory/file";
 is -s $buffered->filename, 8;
+PERL
+    is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'what the test does with the output';
+use My;
+use Test::More ();
+ok 1;
+open my $kept, '>&', \*STDOUT or die;
+open STDOUT, '>', 'output' or die;
+my $n = My::f(1);
+system $^X, '-e', 'print "from a program"';
+print "text\n";
+open STDOUT, '>&', $kept or die;
+open my $in, '<', 'output' or die;
+is scalar(<$in>), "from a programtext\n";
+ok defined(Test::More->builder->output);
 PERL
     is mutants($module, 'use My; $! = 2; $@ = "kept"; my $n = My::f(1); is 0 + $!, 2; is $@, "kept";'), ['2:23 + -> - survived'], 'the errors';
 };

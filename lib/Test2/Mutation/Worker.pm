@@ -66,15 +66,15 @@ sub _watch_require () {
     ${^HOOK}{require__before} = sub {
         my $after = $previous ? $previous->($_[0]) : undef;
         my $name  = $_[0];
-        return $after if exists $INC{$name} || $mutant;
+        return $after if exists $INC{$name};
         if ($name eq 'Test2/API.pm') {
             my $next = $after;
             $after = sub {
-                _watch_subtests() if $INC{$name};
+                ($mutant ? _watch_failures() : _watch_subtests()) if $INC{$name};
                 $next->(@_) if ref $next eq 'CODE';
             };
         }
-        return $after if $recording;
+        return $after if $recording || $mutant;
         # Also "./lib/Price.pm"
         return $after if !grep { $name eq $_ || $name =~ m{/\Q$_\E\z} } keys %files;
 
@@ -185,15 +185,24 @@ sub _is_worth_it ($rest, $elapsed) {
 
 sub _in_mutant (@) {
     $mutant = $$;
-    _silence();
-    return if !$INC{'Test2/API.pm'};
+    _watch_failures() if $INC{'Test2/API.pm'};
+}
+
+# The first failure is enough, also in a process that the mutant starts. Test2 makes the first hub for the first
+# assertion, which may be the one that calls the changed code.
+sub _watch_failures () {
     _copy_ipc();
-    for my $hub (Test2::API::test2_stack()->all) {
-        next if $hub->isa('Test2::Hub::Interceptor');
-        $hub->format(undef);
-        # The first failure is enough, also in a process that the mutant starts
-        $hub->listen(sub ($hub, $event, @) { _end(0) if $event->causes_fail }, inherit => 1);
-    }
+    my $is_watched = 0;
+    my $watch = sub (@) {
+        return if $is_watched;
+        for my $hub (Test2::API::test2_stack()->all) {
+            last if $hub->isa('Test2::Hub::Interceptor');    # nor does the test mind what fails in there
+            $hub->listen(sub ($hub, $event, @) { _end(0) if $event->causes_fail }, inherit => 1);
+            $is_watched = 1;
+        }
+    };
+    $watch->();
+    Test2::API::test2_add_callback_context_init($watch) if !$is_watched;
 }
 
 # The processes of a test tell each other what has happened through a directory. The parent still needs its

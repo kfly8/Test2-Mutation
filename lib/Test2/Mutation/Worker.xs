@@ -15,6 +15,7 @@
 
 #include <poll.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 
@@ -66,6 +67,7 @@ static bool is_in_subtest;
 static IV   visits_left;            /* in a mutant: until it is taken for endless, or UNKNOWN */
 static int  last_subtest;           /* in a mutant: the one after which nothing can change, or UNKNOWN */
 static char    *report_path;
+static struct stat output;          /* where the test writes to, unless it has something else in mind */
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
 static IV       recorder_limit;     /* the same */
 static peep_t   previous_peep;
@@ -418,6 +420,23 @@ static pid_t start_child(pTHX_ kept_t *kept) {
     return child;
 }
 
+/* Nobody wants to read what a mutant writes. Test2 has copies of STDOUT and STDERR. What the test has opened itself
+ * stays as it is, as it may look there. */
+static void silence(const kept_t *kept) {
+    const int null = open("/dev/null", O_RDWR);
+    int fd;
+    if (null < 0) return;
+    for (fd = 0; fd < KEPT_FDS; fd++) {
+        struct stat file;
+        if (kept->places[fd] >= 0 && fstat(fd, &file) == 0 && file.st_dev == output.st_dev && file.st_ino == output.st_ino) {
+            const int flags = fcntl(fd, F_GETFD);
+            dup2(null, fd);
+            fcntl(fd, F_SETFD, flags);
+        }
+    }
+    close(null);
+}
+
 /* Returns TRUE in the child */
 static bool try_mutation(pTHX_ point_t *point, int choice) {
     const Size_t index = point - points;
@@ -430,6 +449,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     if (child == 0) {
         verdict_end = kept.ends[1];
         put_back(&kept, TRUE);
+        silence(&kept);
         RESTORE_ERRNO;
         become_mutant(aTHX_ point, point->choices[choice].what);
         RESTORE_ERRNO;
@@ -562,6 +582,7 @@ _setup(const char *path, bool is_first, IV limit)
     is_recording = is_first;
     can_split = limit > 0; recorder_limit = limit;
     report_path = savepv(path);
+    if (fstat(1, &output) != 0) croak("STDOUT: %s", strerror(errno));
     parent = original = getpid();
     previous_peep = PL_peepp; PL_peepp = on_peep;
 
@@ -664,12 +685,6 @@ _is_parent()
     RETVAL = getpid() == parent;
   OUTPUT:
     RETVAL
-
-void
-_silence()
-  CODE:
-    int fd = PerlLIO_open("/dev/null", O_RDWR);
-    if (fd >= 0) { PerlLIO_dup2(fd, 1); PerlLIO_dup2(fd, 2); if (fd > 2) PerlLIO_close(fd); }
 
 void
 _end(bool has_passed)
