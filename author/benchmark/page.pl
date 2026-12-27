@@ -44,8 +44,9 @@ my $same_rows  = join '',
     row('Mutants', map { $_->{mutants} } @same_logic),
     row('Noticed', map { sprintf '%d (%.0f%%)', $_->{noticed}, 100 * $_->{noticed} / $_->{mutants} } @same_logic),
     row('Tests alone', map { seconds($_->{tests}) } @same_logic),
-    row('One at a time', map { seconds($_->{seconds}{1}) } @same_logic),
-    row("$jobs at a time", map { seconds($_->{seconds}{$jobs}) } @same_logic);
+    row('One at a time', map { seconds($_->{seconds}{1} - ($_->{waiting} // 0)) } @same_logic),
+    row("$jobs at a time", map { seconds($_->{seconds}{$jobs}) } @same_logic),
+    row('Waiting', map { $_->{waiting} ? seconds($_->{waiting}) : '-' } @same_logic);
 my $same_logic = !@same_logic ? '' : <<"MARKDOWN";
 ## The same logic in Perl and JavaScript
 
@@ -57,8 +58,11 @@ This is a small library for dates, written twice, function by function, and with
 [calendar.mjs](@{[ URL ]}/blob/main/author/benchmark/javascript/calendar/src/calendar.mjs).
 
 $same_rows
-Both change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments. Test2::Mutation also changes the
-conditions of `if`, `?:` and loops. StrykerJS has more kinds of changes, which are turned off here.
+Test2::Mutation and StrykerJS change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments.
+Test2::Mutation also changes the conditions of `if`, `?:` and loops. StrykerJS has more kinds of changes, which are turned off here.
+
+[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) runs all tests again for each mutant, one after the other. It has fewer changes for an operator, so there are fewer
+mutants. When one never ends, it waits for 10 seconds. "Waiting" is the sum of these, and not a part of its time above.
 
 MARKDOWN
 

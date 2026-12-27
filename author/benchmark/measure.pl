@@ -124,6 +124,7 @@ my @rewritten = map { { %$devel_mutator, name => "Devel::Mutator, $_", directory
 my @same_logic = (
     { %$test2_mutation, name => 'Test2::Mutation, calendar', language => 'Perl', directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
     { %$stryker_js,     name => 'StrykerJS, calendar',       directory => '/calc/calendar' },
+    { %$devel_mutator,  name => 'Devel::Mutator, calendar',  directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
 );
 
 sub image ($name) { return "test2-mutation-benchmark-$name" }
