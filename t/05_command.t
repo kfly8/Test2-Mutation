@@ -28,16 +28,21 @@ my sub command ($directory, @arguments) {
 }
 
 subtest 'the example of the documentation' => sub {
-    my ($output, $errors, $status) = command('eg/price');
+    my ($output, $errors, $status) = command('eg/price', '-v');
     is $errors, '', 'no error';
     is $status, 1, 'a mutant has survived';
     my $pod = read_file($INC{'Test2/Mutation.pm'}) =~ s/^    //gmr;
     like $pod, qr/\n\n\Q$output\E\n/, 'the output is the one of the documentation' or diag $output;
+    my ($code)  = read_file('eg/price/lib/Price.pm') =~ /\A(.*\n})\n/s;
+    my ($tests) = read_file('eg/price/t/price.t') =~ /^((?:is .*\n)+)/m;
+    like $pod, qr/\n\n\Q$code\E\n/, 'and so is the code';
+    like $pod, qr/\n\Q$tests\E\n/, 'and the tests';
+    unlike +(command('eg/price'))[0], qr/killed$/m, 'without -v, there are only the others';
 };
 
 subtest 'options' => sub {
     my ($output, $errors, $status) = command('eg/price', '-v', '-t', 't/price.t', '-I', 'lib', './lib/Price.pm');
-    is scalar(() = $output =~ /^lib.*killed$/mg), 4, '-v shows the ones that are killed';
+    is scalar(() = $output =~ /^lib.*killed$/mg), 2, '-v shows the ones that are killed';
 
     is [(command('eg/price/lib', '-I', '.', '-t', '../t/price.t', './Price.pm'))[1, 2]], ['', 1], 'a module in the current directory';
 
@@ -60,8 +65,8 @@ subtest '--in-diff' => sub {
         is \@from_input, \@from_file, 'the same from the standard input';
         return \@from_file;
     }
-    my ($line) = grep { /if \(/ } split /^/, read_file('eg/price/lib/Price.pm');
-    is with_diff("+++ b/lib/Price.pm\n@@ -5,0 +6 @@\n+$line"), [match qr/^6 mutants: 4 killed, 2 survived\./m, '', 1], 'a line with mutants';
+    my ($line) = grep { /return/ } split /^/, read_file('eg/price/lib/Price.pm');
+    is with_diff("+++ b/lib/Price.pm\n@@ -4,0 +5 @@\n+$line"), [match qr/^3 mutants: 2 killed, 1 survived\./m, '', 1], 'a line with mutants';
     is with_diff("+++ b/lib/Price.pm\n@@ -0,0 +1 @@\n+package Price;\n"), ["The diff changes nothing that could have a mutant.\n", '', 0], 'one without';
     is with_diff(''), ["The diff changes nothing that could have a mutant.\n", '', 0], 'no change';
     is with_diff("lib/Price.pm\n"), ['', "test2-mutation: not a unified diff\n", 2], 'something else';

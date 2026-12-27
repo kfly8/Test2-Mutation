@@ -279,21 +279,41 @@ See L<test2-mutation> for all options.
 Test2::Mutation is a mutation testing tool. It finds code that your tests run, but do not check. Code coverage cannot
 tell you this.
 
-It makes a small change to your code, such as C<< >= >> to C<< > >>, and runs your tests. The changed code is called a
-I<mutant>. When a test fails, the mutant is I<killed>. When all tests pass, it has I<survived>, and you know what your
-tests miss:
+It makes a small change to your code, and runs your tests. The changed code is called a I<mutant>. When a test fails, the
+mutant is I<killed>. When all tests pass, it has I<survived>, and you know what your tests miss.
 
-    lib/Price.pm:6:27: && -> ||  survived
-            if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
-                                   ^^
+For example, the tests of this module run all of its code:
 
-    lib/Price.pm:6:37: >= -> >  survived
-            if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
-                                             ^^
+    package Price;
+    use v5.38;
 
-    6 mutants: 4 killed, 2 survived. The tests notice 67%.
+    sub shipping ($total) {
+        return $total >= 5000 ? 0 : 500;
+    }
 
-Here, no test uses the coupon for a small order, or for an order of exactly 5000. Adding these two kills both mutants.
+    # in t/price.t
+    is Price::shipping(9000), 0,   'free for a big order';
+    is Price::shipping(1000), 500, 'not for a small one';
+
+C<test2-mutation -v> makes three mutants of it. Without C<-v>, it does not show the killed ones:
+
+    lib/Price.pm:5:18: >= -> >  survived
+            return $total >= 5000 ? 0 : 500;
+                          ^^
+
+    lib/Price.pm:5:18: >= -> <  killed
+            return $total >= 5000 ? 0 : 500;
+                          ^^
+
+    lib/Price.pm:5:26: ? -> not ?  killed
+            return $total >= 5000 ? 0 : 500;
+                                  ^
+
+    3 mutants: 2 killed, 1 survived. The tests notice 67%.
+
+The first one has survived, as no test has an order of exactly 5000. This one kills it:
+
+    is Price::shipping(5000), 0, 'free from 5000 on';
 
 It works with tests that use L<Test::More> or L<Test2::V0>, and never modifies your files.
 
