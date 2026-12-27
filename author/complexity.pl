@@ -42,7 +42,7 @@ if (my $summary = $ENV{GITHUB_STEP_SUMMARY}) {
 }
 
 my (%exception, @problems);
-for (lines_of(qw(git grep --untracked -nE), '^[[:space:]]*(#|/\*) complexity:')) {
+for (lines_of(qw(git grep --untracked -nE), '^[[:space:]]*(#|/\*) complexity:', '--', ':!*.md')) {
     my ($path, $line, $text) = /\A(.+?):(\d+):(.*)/ or next;
     my ($most, $reason) = $text =~ s{\s*\*/\s*\z}{}r =~ /complexity:\s*(\d+),\s*(\S.*)/;
     if   (defined $reason) { $exception{$path}{ $line + 1 } = { most => $most, reason => $reason } }
