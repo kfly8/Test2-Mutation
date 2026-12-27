@@ -46,8 +46,7 @@ sub import ($class, $configuration = undef) {
     while (my $line = <$in>) {
         chomp $line;
         my ($key, @values) = split /\t/, $line;
-        my $configure = $configure{ $key // '' } // next;    # an empty line, with perl -l
-        $configure->(@values);
+        $configure{$key}->(@values);
     }
     close $in;
     _setup($report, $is_recording // 0, defined $quick ? 1000 * $patience : 0);

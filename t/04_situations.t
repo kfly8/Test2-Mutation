@@ -316,11 +316,14 @@ subtest 'several files' => sub {
     like $result->{broken}[0]{output}, qr/not ok 1 - always/, 'with their output';
 };
 
-subtest 'a caller with "perl -l"' => sub {
+subtest 'a caller that changes how files are read and written' => sub {
     my @files = ('lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n", 't/my.t' => "use Test2::V0;\nuse My;\nok My::f(1);\ndone_testing;\n");
-    my $expected = statuses(mutate(@files));
-    local $\ = "\n";
-    is statuses(mutate(@files)), $expected, 'the same as without';
+    for my $exact (0, 1) {
+        my $expected = statuses(mutate(@files, { exact => $exact }));
+        ok scalar(grep { /killed/ } @$expected), 'a mutant is noticed';
+        local ($,, $\, $/) = ('-', "\n", undef);    # $\ is the one of perl -l
+        is statuses(mutate(@files, { exact => $exact })), $expected, "the same as without, exact: $exact";
+    }
 };
 
 done_testing;
