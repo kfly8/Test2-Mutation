@@ -20,7 +20,8 @@ my sub size_after ($name, @arguments) {
 }
 
 subtest 'no waiting for a loop that never ends' => sub {
-    # The test computes for half a second, so the clock lets the mutant do it for more than 1.5
+    # The test computes for half a second, so the clock lets the mutant do it for more than 1.5. The timeout is for
+    # another clock, which goes on while a busy machine does something else.
     my $busy = 'my $end = 0.5 + (times)[0]; while ((times)[0] < $end) { 1 for 1 .. 10000 }';
     my @files = (
         'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { my \$i = 0; until (\$i == \$n) { \$i += 1 } return \$i }\n1;\n",
@@ -29,7 +30,7 @@ subtest 'no waiting for a loop that never ends' => sub {
     my %seconds;
     for my $exact (0, 1) {
         my $before = (times)[2];
-        like statuses(mutate(@files, { exact => $exact })), [qr/until/, qr/ == -> != killed/, qr/ \+= -> -= timeout/], "it is noticed, exact => $exact";
+        like statuses(mutate(@files, { exact => $exact, timeout => 60 })), [qr/until/, qr/ == -> != killed/, qr/ \+= -> -= timeout/], "it is noticed, exact => $exact";
         $seconds{$exact} = (times)[2] - $before;
     }
     ok $seconds{0} < $seconds{1} - 0.8, 'counting is quicker than the clock' or diag "$seconds{0} $seconds{1}";

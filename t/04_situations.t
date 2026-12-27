@@ -326,4 +326,18 @@ subtest 'a caller that changes how files are read and written' => sub {
     }
 };
 
+subtest 'unusual names' => sub {
+    my @files = ('lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
+    my $test  = "use Test2::V0; use My; ok My::f(1); done_testing;\n";
+    my $expected = ['2:23 >= -> > killed', '2:23 >= -> < killed'];
+    is statuses(mutate(@files, '-e die.t' => $test, { tests => ['-e die.t'] })), $expected, 'a test that looks like an option';
+
+    my $directory = File::Temp->newdir;
+    local $ENV{TMPDIR} = "$directory/one, two";
+    mkdir $ENV{TMPDIR} or die $!;
+    is statuses(mutate(@files, 't/my.t' => $test)), $expected, 'a directory for temporary files with a comma';
+
+    like dies { mutate(@files, "lib/My\nx\ty.pm" => "1;\n", 't/my.t' => $test) }, qr/a tab or a line end/, 'a module with a line end and a tab';
+};
+
 done_testing;

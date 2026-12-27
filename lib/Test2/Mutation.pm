@@ -35,9 +35,15 @@ sub new ($class, %options) {
     die "No module to change\n" if !$self->{files}->@*;
     die "No test to run\n"      if !$self->{tests}->@*;
     die "$self->{jobs}: not a number of jobs\n" if $self->{jobs} !~ /\A[1-9][0-9]*\z/;
-    for my $path ($self->{files}->@*, $self->{tests}->@*) { die "$path: no such file\n" if !-f $path }
+    $self->_check_paths;
     $self->_look_only_at(read_diff($options{in_diff})) if defined $options{in_diff};
     return $self;
+}
+
+sub _check_paths ($self) {
+    for my $path ($self->{files}->@*, $self->{tests}->@*) { die "$path: no such file\n" if !-f $path }
+    # They would end a value for the processes that run the tests
+    for my $path ($self->{files}->@*) { die "$path: a name with a tab or a line end cannot be used\n" if $path =~ /[\t\n]/ }
 }
 
 # The files may be left without any
@@ -95,8 +101,8 @@ sub run ($self) {
             done          => sub ($run) {
                 my $result = read_report($run->{report});
                 $is_loaded{$_} = 1 for $result->{loaded}->@*;
-                # Only when the process that waits for it was killed
-                kill KILL => -$result->{recorder} if $result->{recorder} && !$result->{outcome};
+                # Only when the process that waits for it was killed. To send it to -1 would mean all processes.
+                kill KILL => -$result->{recorder} if ($result->{recorder} // 0) > 1 && !$result->{outcome};
                 $done->($result, $run);
             },
         };
@@ -305,6 +311,10 @@ The exit status is 0 when the tests notice everything, 1 when they do not or no 
 test could not be used, so it also works in CI.
 
 The files are never written to. The places come from L<B::SourceMap>.
+
+B<Mutants really run.> With another condition around it, code that removes files or calls a server does so where the tests
+never let it. When a module does such things, run this where it does no harm, such as in a container. A mutant can also
+use a lot of memory before it is stopped.
 
 B<This is an experiment.> What it prints and its interface will change.
 

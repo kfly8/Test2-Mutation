@@ -93,7 +93,7 @@ sub _start ($self, $job) {
         open STDOUT, '>',  $run{output};
         open STDERR, '>&', \*STDOUT;
         $ENV{PERL5LIB} = $library;
-        exec $^X, @include, @options, $job->{test} or POSIX::_exit(127);
+        exec $^X, @include, @options, '--', $job->{test} or POSIX::_exit(127);
     }
     $self->{running}{$pid} = \%run;
 }
