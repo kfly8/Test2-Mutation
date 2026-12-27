@@ -136,9 +136,12 @@ sub _around_condition ($mutant, $lines) {
     return ('!(', ')') if $mutant->{replacement} !~ /\Anever/;
     return ('(', ') or 1') if $mutant->{text} eq 'until';
     # Perl adds this to while (<$in>), but only when there is nothing else
+    state $argument = qr/(\((?:[^()]++|(?1))*\))|[\$\@%]*[\w:]+|"[^"]*"|'[^']*'/;
     my ($line, $column, $end_line, $end_column) = $mutant->{range}->@*;
-    my $condition = $line == $end_line ? substr $lines->[$line - 1], $column, $end_column - $column : '';
-    my $is_read   = $condition =~ /\A(?:<[^<>]*>|(?:readline|readdir|glob|each)\b[^&|?=]*)\z/;
+    my @condition = $lines->@[$line - 1 .. $end_line - 1];
+    substr($condition[-1], $end_column) = '';
+    substr($condition[0], 0, $column) = '';
+    my $is_read = join('', @condition) =~ /\A(?:<[^<>]*>|(?:readline|readdir|glob|each)\s*(?:$argument)?)\z/;
     return ($is_read ? 'defined($_ = ' : '(', ') and 0');
 }
 

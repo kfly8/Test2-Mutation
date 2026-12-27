@@ -24,6 +24,13 @@ is diff_of('$x+-1', '+', '-'), "-   \$x+-1\n+   \$x- -1\n", 'two signs';
 is diff_of('f($x) ? 1 : 0', '?', 'not ?', 1, 0, 1, 5), "-   f(\$x) ? 1 : 0\n+   !(f(\$x)) ? 1 : 0\n", '? :';
 is diff_of('1 while $x or $y;', 'while', 'never while', 1, 8, 1, 16), "-   1 while \$x or \$y;\n+   1 while (\$x or \$y) and 0;\n", 'while';
 is diff_of('while (<$in>) { 1 }', 'while', 'never while', 1, 7, 1, 12), "-   while (<\$in>) { 1 }\n+   while (defined(\$_ = <\$in>) and 0) { 1 }\n", 'what Perl adds to a while';
+for my $condition ('<STDIN>', 'readline($in)', 'readline $in', 'each %$h', 'glob("*.c")', 'readdir(f(1))', 'glob "*"') {
+    like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(defined\(\$_ = \Q$condition\E\) and 0\)/, "also to $condition";
+}
+for my $condition ('$x = <$in>', 'readline($in) ne ""', 'readline($a) || (1)', '<$in> && 1', 'readlines($in)', 'f(<$in>)') {
+    like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(\(\Q$condition\E\) and 0\)/, "not to $condition";
+}
+like diff_of("while (readline(\n  \$in)) { 1 }", 'while', 'never while', 1, 7, 2, 6), qr/^\+   while \(defined\(\$_ = readline\(\n-     \$in\)\) \{ 1 \}\n\+     \$in\)\) and 0\)/m, 'on two lines';
 is diff_of('until ($x) { 1 }', 'until', 'never until', 1, 7, 1, 9), "-   until (\$x) { 1 }\n+   until ((\$x) or 1) { 1 }\n", 'until';
 is diff_of(<<'PERL', 'while', 'never while', 2, 4, 4, 9), <<'DIFF', 'a condition of several lines';
 while (
