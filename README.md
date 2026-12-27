@@ -74,7 +74,7 @@ The files are never written to. The places come from [B::SourceMap](https://meta
 
 - not reached
 
-    No test runs this code, inside of a sub.
+    No test runs this code itself. A program that a test starts, such as another `perl`, is not looked at.
 
 # WHAT IS CHANGED
 
@@ -94,20 +94,28 @@ try it by hand, write the parentheses.
 
 # HOW IT WORKS
 
-- 1. Each test file runs twice: once as it is, and once in the process that the mutants come from. There
-Perl compiles the code as usual, and [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) tells where each operator of the source is among the ops.
-- 2. When the test reaches an operator for which a change would make a difference, the process
+- 1. Each test file runs once without a change. Perl compiles the code as usual, and [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) tells
+where each operator of the source is among the ops. This run records which operators the test reaches, how often,
+in which subtests, and whether a change would make a difference there.
+- 2. When there is something to try, a quick test goes on again from the first of these operators, and a slow one
+starts again after all the others. This is the process that the mutants come from.
+- 3. When the test reaches an operator for which a change would make a difference, the process
 forks. As long as `>` and `>=` give the same, there is nothing to try.
-- 3. The child goes on with the other operator, from there to its first failure. The parent
-waits, and goes on without the change.
+- 4. The child goes on with the other operator, from there to its first failure, or to the end of the
+last subtest that reaches it. The parent waits, and goes on without the change.
 
 `docs/design.md` tells more.
 
 # LIMITATIONS
 
 - A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
-rest of the test. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
+rest of the test. When this makes the test itself fail, the test is reported and not used. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
+- With `-j` several test files run at the same time, also with their mutants. When they use the same file or port,
+a mutant may look like one that a test has noticed.
 - The tests have to use [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or anything else made with [Test2::API](https://metacpan.org/pod/Test2%3A%3AAPI).
+- What a subtest leaves behind, such as a changed global variable, may make a later subtest fail that
+does not run the changed code itself. This is only noticed with `exact`, which lets each mutant run to the end of the
+test file. An operator that is also reached outside of the subtests always runs to the end.
 - Only the code inside of subs is changed, and not `BEGIN` blocks.
 - What [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) does not find is not changed, such as `!`, `++` and the code in a string `eval`.
 - Some mutants do the same as the original, for all that can be given to them. No test can kill
@@ -124,6 +132,8 @@ my $result = Test2::Mutation->new(
     tests   => ['t/price.t'],       # all of t by default
     include => ['lib'],
     timeout => 5,
+    exact   => 0,
+    jobs    => 1,
 )->run;
 
 $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
