@@ -282,6 +282,33 @@ the command C<test2-mutation> prints:
 Nobody would know if a coupon alone gave the discount, as no test has a small order with one. And no
 test has an order of exactly 5000.
 
+=head1 USAGE
+
+In the directory of a distribution, this changes the modules in F<lib> one operator at a time, and runs the tests in F<t>:
+
+    test2-mutation
+
+More often it is only about a part of them:
+
+    test2-mutation lib/Price.pm                  # this module, with all tests
+    test2-mutation -t t/price.t lib/Price.pm     # this module, with one of the tests
+
+For a branch or a pull request, only the lines of a diff:
+
+    git diff --merge-base main | test2-mutation --in-diff -
+
+These go with any of them:
+
+    test2-mutation -j 4     # up to four processes at the same time
+    test2-mutation -b       # the modules in blib, for XS, after ./Build or make
+    test2-mutation -v       # also shows what the tests have noticed
+
+It prints each change that no test has noticed. There are three things to do about one: write a test that fails with it,
+remove code that does not matter, or leave it when both versions do the same.
+
+The exit status is 0 when the tests notice everything, 1 when they do not or no test loads one of the modules, and 2 when a
+test could not be used, so it also works in CI. L<test2-mutation> has all the options.
+
 =head1 DESCRIPTION
 
 Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
@@ -370,9 +397,9 @@ A mutant does not take long because the tests do not start again for it. L<Devel
 to the file, and runs all tests again, so that each mutant takes as long as the tests, or longer. Here a mutant only
 runs what is left of a test:
 
-                       Tests alone   Test2::Mutation       Devel::Mutator
-    Try::Tiny 0.32     0.7 s         0.9 s, 15 mutants     8.5 s, 11 mutants
-    HTTP::Date 6.08    0.5 s         1.3 s, 95 mutants     23 s, 50 mutants
+                       Tests alone   Test2::Mutation v0.0.1   Devel::Mutator 0.03
+    Try::Tiny 0.32     0.7 s         0.9 s, 15 mutants        8.5 s, 11 mutants
+    HTTP::Date 6.08    0.5 s         1.3 s, 95 mutants        23 s, 50 mutants
 
 Both do one mutant after the other here, on a machine of GitHub Actions in December 2026. They do not change the same things:
 Devel::Mutator also changes the code outside of subs. One of its mutants of HTTP::Date never ends, and the 10 seconds that it waits
