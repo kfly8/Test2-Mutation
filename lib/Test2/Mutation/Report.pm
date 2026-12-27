@@ -13,64 +13,81 @@ sub rank_of ($status) {
     return $rank{$status};
 }
 
+# What each kind of line adds to the rest. A point is an operator that the test has loaded, with a number for each
+# choice of what to put there.
+my %add = (
+    mutation => sub ($read, $point, $choice, $id, $path, $line, $column, $text, $replacement) {
+        $read->{ids_of}{$point}[$choice] = $id;
+        $read->{mutants}{$id} //= {
+            path => $path, line => $line, column => $column, order => $choice,
+            text => $text, replacement => $replacement, status => 'not reached',
+        };
+    },
+    status => sub ($read, $point, $choice, $status) {
+        my $id = $read->{ids_of}{$point}[$choice];
+        # Several times when the test loads the file again
+        my $earlier = $read->{tried}{$id};
+        $read->{tried}{$id} = $status if !$earlier || rank_of($status) > rank_of($earlier);
+    },
+    seen => sub ($read, $point, $visits, $last_subtest, @is_different) {
+        my @ids = $read->{ids_of}{$point}->@*;
+        $read->{is_different}{$_} = 1 for @ids[grep { $is_different[$_] } 0 .. $#ids];
+        my $seen = _seen_at($read, $ids[0]);
+        $seen->[0] = $visits       if $visits > $seen->[0];
+        $seen->[1] = $last_subtest if $last_subtest < 0 || $seen->[1] >= 0 && $last_subtest > $seen->[1];
+    },
+    left      => sub ($read, $point, $choice) { $read->{left}{ $read->{ids_of}{$point}[$choice] }       = 1 },
+    blocked   => sub ($read, $point, $choice) { $read->{is_blocked}{ $read->{ids_of}{$point}[$choice] } = 1 },
+    reached   => sub ($read, $point) {
+        my $is_reached = $read->{ $read->{is_in_recorder} ? 'is_recorded' : 'is_reached' };
+        $is_reached->{$_} = 1 for $read->{ids_of}{$point}->@*;
+    },
+    elsewhere => sub ($read, $point) { $read->{is_elsewhere}{$_} = 1 for $read->{ids_of}{$point}->@* },
+    loaded    => sub ($read, $path, @)          { push $read->{loaded}->@*, $path },
+    error     => sub ($read, $error = undef, @) { $read->{error} //= $error },
+    # What follows, up to the outcome, was in another process than the one that tries the mutants
+    recorder  => sub ($read, $process) { $read->@{qw(recorder is_in_recorder)} = ($process, 1) },
+    outcome   => sub ($read, @values)  { $read->@{qw(is_in_recorder outcome longest rest)} = (0, @values) },
+    end       => sub ($read, @) { $read->{is_complete} = 1 },
+);
+
+# How often the operator of a mutant was reached, and the last subtest that did
+sub _seen_at ($read, $id) {
+    return $read->{seen}{ join ':', $read->{mutants}{$id}->@{qw(path line column)} } //= [0, 0];
+}
+
 # What Test2::Mutation::Worker has written
 sub read_report ($path) {
-    my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {}, left => {});
-    my (%ids_of, %tried, %is_blocked, %is_reached, %is_recorded, %is_elsewhere, %is_different, $is_complete, $is_in_recorder);
+    my %read = (loaded => [], map { $_ => {} } qw(mutants seen left ids_of tried is_blocked is_reached is_recorded is_elsewhere is_different));
     # None when the test did not load any of the files
-    open my $in, '<', $path or return \%result;
-    local $/ = "\n";    # it is also read in the middle of a test
-    while (my $line = <$in>) {
-        chomp $line;
-        my ($kind, @values) = split /\t/, $line;
-        if ($kind eq 'mutation') {
-            my ($point, $choice, $id, $path, $line_number, $column, $text, $replacement) = @values;
-            $ids_of{$point}[$choice] = $id;
-            $result{mutants}{$id} //= {
-                path => $path, line => $line_number, column => $column, order => $choice,
-                text => $text, replacement => $replacement, status => 'not reached',
-            };
+    if (open my $in, '<', $path) {
+        local $/ = "\n";    # it is also read in the middle of a test
+        while (my $line = <$in>) {
+            chomp $line or last;    # not all of it is there yet
+            my ($kind, @values) = split /\t/, $line;
+            my $add = $add{ $kind // '' } // next;
+            $add->(\%read, @values);
         }
-        elsif ($kind eq 'status') {
-            my $id = $ids_of{ $values[0] }[ $values[1] ];
-            # Several times when the test loads the file again
-            $tried{$id} = $values[2] if !$tried{$id} || rank_of($values[2]) > rank_of($tried{$id});
-        }
-        elsif ($kind eq 'seen') {
-            my ($point, $visits, $last_subtest, @is_different) = @values;
-            my @ids = $ids_of{$point}->@*;
-            $is_different{$_} = 1 for @ids[grep { $is_different[$_] } 0 .. $#ids];
-            my $seen = $result{seen}{ join ':', $result{mutants}{ $ids[0] }->@{qw(path line column)} } //= [0, 0];
-            $seen->[0] = $visits       if $visits > $seen->[0];
-            $seen->[1] = $last_subtest if $last_subtest < 0 || $seen->[1] >= 0 && $last_subtest > $seen->[1];
-        }
-        elsif ($kind eq 'left')      { $result{left}{ $ids_of{ $values[0] }[ $values[1] ] } = 1 }
-        elsif ($kind eq 'blocked')   { $is_blocked{ $ids_of{ $values[0] }[ $values[1] ] } = 1 }
-        elsif ($kind eq 'reached')   { ($is_in_recorder ? \%is_recorded : \%is_reached)->{$_} = 1 for $ids_of{ $values[0] }->@* }
-        elsif ($kind eq 'elsewhere') { $is_elsewhere{$_} = 1 for $ids_of{ $values[0] }->@* }
-        elsif ($kind eq 'loaded')    { push $result{loaded}->@*, $values[0] }
-        elsif ($kind eq 'error')     { $result{error} //= $values[0] }
-        # What follows, up to the outcome, was in another process than the one that tries the mutants
-        elsif ($kind eq 'recorder')  { ($result{recorder}, $is_in_recorder) = ($values[0], 1) }
-        elsif ($kind eq 'outcome')   { ($is_in_recorder, @result{qw(outcome longest rest)}) = (0, @values) }
-        elsif ($kind eq 'end')       { $is_complete = 1 }
     }
     # Nobody knows in which subtest a process of the test was there
-    ($result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} } //= [0, 0])->[1] = -1 for keys %is_elsewhere;
+    _seen_at(\%read, $_)->[1] = -1 for keys $read{is_elsewhere}->%*;
     # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
-    $result{differs} = $is_complete ? \%is_different : { %is_reached, %is_recorded };
+    my $differs = $read{is_complete} ? $read{is_different} : { $read{is_reached}->%*, $read{is_recorded}->%* };
     # Without any mutant to try, there is only that one
-    my $is_trying = ($result{outcome} // '') eq 'tried';
-    %is_reached = (%is_reached, %is_recorded) if !$is_trying;
-    # A mutant that is reached and not tried would have done the same, unless something was in the way, or only
-    # another process gets there
-    for my $id (keys $result{mutants}->%*) {
-        next if $result{left}{$id} && !$tried{$id};    # the status is the one of another process
-        my $is_missed = $is_blocked{$id} || $is_trying && $is_different{$id} || !$is_reached{$id} && ($is_recorded{$id} || $is_elsewhere{$id});
-        $result{status}{$id} = $tried{$id} // ($is_missed ? 'not tried' : $is_reached{$id} ? 'survived' : 'not reached');
-    }
-    $result{tried} = \%tried;
-    return \%result;
+    $read{is_trying}  = ($read{outcome} // '') eq 'tried';
+    $read{is_reached} = { $read{is_reached}->%*, $read{is_recorded}->%* } if !$read{is_trying};
+    # Without a status, it is the one of another process
+    my %status = map { $_ => _status_of(\%read, $_) } grep { !$read{left}{$_} || $read{tried}{$_} } keys $read{mutants}->%*;
+    return { %read{qw(loaded mutants seen left tried error recorder outcome longest rest)}, differs => $differs, status => \%status };
+}
+
+# A mutant that is reached and not tried would have done the same, unless something was in the way, or only another
+# process gets there
+sub _status_of ($read, $id) {
+    return $read->{tried}{$id} if $read->{tried}{$id};
+    return 'not tried'         if $read->{is_blocked}{$id} || $read->{is_trying} && $read->{is_different}{$id};
+    return 'survived'          if $read->{is_reached}{$id};
+    return $read->{is_recorded}{$id} || $read->{is_elsewhere}{$id} ? 'not tried' : 'not reached';
 }
 
 1;

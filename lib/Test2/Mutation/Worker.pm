@@ -21,27 +21,32 @@ my $most;      # and how long all of them, if each needs the rest of the test
 my $is_leaving = 0;
 my $mutant = 0;    # its process
 
+# What each line of the configuration sets
+my (@times, $is_recording);
+my %configure = (
+    file     => sub ($name, $path)    { push $files{$name}->@*, $path },
+    lines    => sub ($path, @numbers) { $lines{$path} = { map { $_ => 1 } @numbers } },
+    known    => sub ($id)             { $known{$id} = 1 },
+    seen     => sub ($place, @values) { $seen{$place} = \@values },
+    report   => sub ($path)           { $report = $path },
+    timeout  => sub ($seconds)        { $timeout = $seconds },
+    patience => sub ($seconds)        { $patience = $seconds },
+    number   => sub ($number, $id)    { $number{$id} = $number },
+    share    => sub (@values)         { _share(@values) },
+    # One of these. The last one tells how long the test takes without mutations.
+    record   => sub ()                { $is_recording = 1 },
+    split    => sub (@values)         { $is_recording = 1; ($quick, $most) = @values },
+    times    => sub (@values)         { @times = @values },
+);
+
 # perl -MTest2::Mutation::Worker=CONFIGURATION test.t
 sub import ($class, $configuration = undef) {
     return if !defined $configuration;
-    my (@times, $is_recording);
     open my $in, '<', $configuration or die "$configuration: $!";
     while (my $line = <$in>) {
         chomp $line;
         my ($key, @values) = split /\t/, $line;
-        if    ($key eq 'file')   { push $files{ $values[0] }->@*, $values[1] }
-        elsif ($key eq 'lines')  { my $path = shift @values; $lines{$path} = { map { $_ => 1 } @values } }
-        elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
-        elsif ($key eq 'seen')    { $seen{ $values[0] } = [@values[1, 2]] }
-        elsif ($key eq 'report')  { $report = $values[0] }
-        elsif ($key eq 'timeout')  { $timeout = $values[0] }
-        elsif ($key eq 'patience') { $patience = $values[0] }
-        # One of these. The last one tells how long the test takes without mutations.
-        elsif ($key eq 'record')  { $is_recording = 1 }
-        elsif ($key eq 'split')   { $is_recording = 1; ($quick, $most) = @values }
-        elsif ($key eq 'number')  { $number{ $values[1] } = $values[0] }
-        elsif ($key eq 'share')   { _share(@values) }
-        elsif ($key eq 'times')   { @times = @values }
+        $configure{$key}->(@values);
     }
     close $in;
     _setup($report, $is_recording // 0, defined $quick ? 1000 * $patience : 0);
@@ -147,21 +152,27 @@ sub _aim_all ($from, $addresses, $operators) {
     # From the last one, as the ops of one that is gone may have had the same address
     for my $index (reverse 0 .. $#$addresses) {
         my $operator = delete $operator_at{ $addresses->[$index] } // next;
-        my (@names, @ids);
-        for my $mutation (mutations_of($operator)) {
-            my $path = _path_of($operator->{file});
-            my $id   = join ':', $path, $operator->@{qw(line column)}, $mutation->{text};
-            say $out join "\t", 'mutation', "$$." . ($from + $index), scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
-            push @names, $known{$id} ? '' : $mutation->{op};
-            push @ids, $id;
-        }
-        next if !@names;
-        _aim($from + $index, @names);
-        for my $choice (0 .. $#names) { _number($from + $index, $choice, $_) for $number{ $ids[$choice] } // () }
-        $places[ $from + $index ] = my $place = join ':', _path_of($operator->{file}), $operator->@{qw(line column)};
-        _expect($from + $index, $seen{$place}->@*) if $seen{$place};
+        _aim_at($from + $index, $operator, $out);
     }
     close $out or die "$report: $!";
+}
+
+# The mutations of one operator. The point is the number of its op.
+sub _aim_at ($point, $operator, $out) {
+    my $path  = _path_of($operator->{file});
+    my $place = join ':', $path, $operator->@{qw(line column)};
+    my (@names, @ids);
+    for my $mutation (mutations_of($operator)) {
+        my $id = "$place:$mutation->{text}";
+        say $out join "\t", 'mutation', "$$.$point", scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
+        push @names, $known{$id} ? '' : $mutation->{op};
+        push @ids, $id;
+    }
+    return if !@names;
+    _aim($point, @names);
+    for my $choice (0 .. $#names) { _number($point, $choice, $_) for $number{ $ids[$choice] } // () }
+    $places[$point] = $place;
+    _expect($point, $seen{$place}->@*) if $seen{$place};
 }
 
 # ---- Around the first mutant ----

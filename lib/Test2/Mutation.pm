@@ -178,19 +178,19 @@ sub run ($self) {
             $marks->configuration($test),
         );
         my (@results, @failure);
+        my $use_results = sub {
+            $drop->($test) if !$has_run{$test}++;    # it may have counted without a run, when all was known
+            for my $result (@results) {
+                $add->($test, $result);
+                $tried{$test}{$_} = 1 for keys $result->{tried}->%*;
+                $left{$test}{$_}  = 1 for keys $result->{left}->%*;
+            }
+        };
         my $done = sub ($result, $run) {
             push @results, $result;
             @failure = ($run->{status} ? $is_failing : $result->{error}, _read_file($run->{output})) if $run->{status} || $result->{error};
             return if --$running;
-            if (!@failure) {
-                $drop->($test) if !$has_run{$test}++;    # it may have counted without a run, when all was known
-                for my $result (@results) {
-                    $add->($test, $result);
-                    $tried{$test}{$_} = 1 for keys $result->{tried}->%*;
-                    $left{$test}{$_}  = 1 for keys $result->{left}->%*;
-                }
-                return;
-            }
+            return $use_results->() if !@failure;
             $marks->forget($test);
             $forgotten++;
             # It may not like to run several times at once

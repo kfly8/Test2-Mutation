@@ -9,44 +9,51 @@ our @EXPORT_OK = qw(read_diff);
 # { paths => [what the file may be called, the first one that exists], lines => { number => content } }.
 # What is not understood is an error, as it would look like a change without mutants.
 sub read_diff ($diff) {
-    my (@files, $old_path, $number);
-    my $file;    # between its "+++" and the next file, where each other line with a "+" belongs to a hunk
-    my ($old_left, $new_left) = (0, 0);
     die "not a unified diff\n" if $diff =~ /\S/ && $diff !~ /^(?:diff --git |\+\+\+ )/m;
+    # "file" is set between its "+++" and the next file, where each other line with a "+" belongs to a hunk. "number" is
+    # the one of the next new line, and the others are how many lines of the hunk are left.
+    my %at = (files => [], file => undef, old_path => undef, number => undef, old_left => 0, new_left => 0);
     for my $line (split /\n/, $diff =~ s/\n\z//r, -1) {
-        if ($old_left || $new_left) {
-            $line = ' ' if $line =~ /\A\r?\z/;    # some programs remove the space of an empty line
-            my $kind = $line =~ s/\A([-+\\ ])// ? $1 : die "not a unified diff: $line\n";
-            next if $kind eq '\\';                # No newline at end of file
-            $file->{lines}{$number} = $line if $kind eq '+';
-            if ($kind ne '+') { $old_left-- }
-            if ($kind ne '-') { $new_left--; $number++ }
-            die "the diff has a hunk with too many lines\n" if $old_left < 0 || $new_left < 0;
-        }
-        elsif ($line =~ /\A--- (.*)/) {
-            ($old_path, $file) = _path_of($1);
-        }
-        elsif ($line =~ /\A\+\+\+ (.*)/) {
-            push @files, $file = { paths => [_candidates($old_path, _path_of($1))], lines => {} };
-        }
-        elsif ($file && $line =~ /\A@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@/ && ($2 || !($3 // 1))) {
-            ($old_left, $number, $new_left) = ($1 // 1, $2, $3 // 1);
-            $file->{has_hunk} = 1;
-        }
-        elsif ($line =~ /\A@@@/) {
-            die "the diff of a merge has several old versions, and cannot be used\n";
-        }
-        elsif ($line =~ /\A@@/ || $file && $line =~ /\A\+/) {
-            die "not a unified diff: $line\n";
-        }
-        # After "-- " there may be the message of the next commit
-        elsif ($line =~ /\A(?:diff |-- \z)/) {
-            ($old_path, $file) = ();
-        }
+        $at{old_left} || $at{new_left} ? _read_hunk(\%at, $line) : _read_head(\%at, $line);
     }
-    die "the diff ends in the middle of a hunk\n" if $old_left || $new_left;
-    die "the diff has a file without a hunk\n"    if grep { !delete $_->{has_hunk} } @files;
-    return [grep { $_->{lines}->%* } @files];
+    die "the diff ends in the middle of a hunk\n" if $at{old_left} || $at{new_left};
+    die "the diff has a file without a hunk\n"    if grep { !delete $_->{has_hunk} } $at{files}->@*;
+    return [grep { $_->{lines}->%* } $at{files}->@*];
+}
+
+# A line of a hunk
+sub _read_hunk ($at, $line) {
+    $line = ' ' if $line =~ /\A\r?\z/;    # some programs remove the space of an empty line
+    my $kind = $line =~ s/\A([-+\\ ])// ? $1 : die "not a unified diff: $line\n";
+    return if $kind eq '\\';              # No newline at end of file
+    $at->{file}{lines}{ $at->{number} } = $line if $kind eq '+';
+    $at->{old_left}-- if $kind ne '+';
+    if ($kind ne '-') { $at->{new_left}--; $at->{number}++ }
+    die "the diff has a hunk with too many lines\n" if $at->{old_left} < 0 || $at->{new_left} < 0;
+}
+
+# A line before a hunk
+sub _read_head ($at, $line) {
+    if ($line =~ /\A--- (.*)/) {
+        $at->@{qw(old_path file)} = (_path_of($1), undef);
+    }
+    elsif ($line =~ /\A\+\+\+ (.*)/) {
+        push $at->{files}->@*, $at->{file} = { paths => [_candidates($at->{old_path}, _path_of($1))], lines => {} };
+    }
+    elsif ($at->{file} && $line =~ /\A@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@/ && ($2 || !($3 // 1))) {
+        $at->@{qw(old_left number new_left)} = ($1 // 1, $2, $3 // 1);
+        $at->{file}{has_hunk} = 1;
+    }
+    elsif ($line =~ /\A@@@/) {
+        die "the diff of a merge has several old versions, and cannot be used\n";
+    }
+    elsif ($line =~ /\A@@/ || $at->{file} && $line =~ /\A\+/) {
+        die "not a unified diff: $line\n";
+    }
+    # After "-- " there may be the message of the next commit
+    elsif ($line =~ /\A(?:diff |-- \z)/) {
+        $at->@{qw(old_path file)} = ();
+    }
 }
 
 # What follows "+++ ". It is undef for a file that is gone.
