@@ -18,11 +18,13 @@ jobs:
         with:
           version: v1.10.3
           verify-attestation: true
+      # cccc knows a file by its extension, which the command does not have
+      - run: cp script/test2-mutation "$RUNNER_TEMP/test2-mutation.pl"
       # The ones to look at first, also when all are within the limit
       - run: |
           {
             echo '```'
-            cccc --top-cognitive 10 --format table . || true
+            cccc --top-cognitive 10 --format table . "$RUNNER_TEMP/test2-mutation.pl" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: cccc --violations --format simple .
+      - run: cccc --violations --format simple . "$RUNNER_TEMP/test2-mutation.pl"
