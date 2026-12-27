@@ -66,6 +66,7 @@ static bool is_recording;           /* what happens without mutations */
 /* Shared with the other processes that try mutants at the same time. Each test file has two rows, with a byte for each
  * mutant: whether one of its processes has taken it, and whether it was noticed there. */
 static char *marks;
+static bool *is_own;                /* for each mutant, whether this process has taken it */
 static Size_t mark_count, mark_rows, own_row;
 static bool can_split;              /* the first mutant may start from here, see split() */
 static int  subtest;                /* how many there were, without the ones inside of others */
@@ -562,7 +563,11 @@ static bool take(point_t *point, int choice) {
     bool is_free = TRUE;
     if (!marks || number < 0) return TRUE;
     for (row = 0; is_free && row < mark_rows; row++) is_free = !((volatile char *)marks)[(2 * row + 1) * mark_count + number];
-    if (is_free && __sync_bool_compare_and_swap(&marks[2 * own_row * mark_count + number], 0, 1)) return TRUE;
+    /* Once more when the test loads the file again */
+    if (is_free && (is_own[number] || __sync_bool_compare_and_swap(&marks[2 * own_row * mark_count + number], 0, 1))) {
+        is_own[number] = TRUE;
+        return TRUE;
+    }
     point->choices[choice].done = TRUE;
     report("left\t%d.%" UVuf "\t%d\n", (int)point->owner, (UV)(point - points), choice);
     return FALSE;
@@ -627,6 +632,7 @@ _share(const char *path, UV count, UV rows, UV row)
     if (shared == MAP_FAILED) croak("%s: %s", path, strerror(errno));
     close(fd);
     marks = (char *)shared; mark_count = count; mark_rows = rows; own_row = row;
+    Newxz(is_own, count, bool);
 
 void
 _number(UV index, int choice, IV number)

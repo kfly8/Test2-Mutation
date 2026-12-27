@@ -61,7 +61,7 @@ sub run ($self) {
     my @files     = map { ['file', $name_of{$_}, $_] } sort keys %name_of;
     my @limits    = (['timeout', $self->{timeout}], ['patience', $self->{patience}]);
     my $pool      = Test2::Mutation::Pool->new($self->%{qw(jobs include patience)}, directory => $directory);
-    my (%mutants, @broken, %is_loaded);
+    my (%mutants, @results, @broken, %is_loaded);
 
     # With the lines of the configuration, and what to do with the result
     my $watched = sub ($test, $configuration, $done) {
@@ -79,11 +79,18 @@ sub run ($self) {
     };
     my $known = sub { grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants };
     my $add   = sub ($test, $result) {
+        push @results, [$test, $result];
         for my $id (keys $result->{mutants}->%*) {
             my $mutant = $mutants{$id} //= $result->{mutants}{$id};
             my $status = $result->{status}{$id} // next;    # another process has it
             $mutant->@{qw(status test)} = ($status, $test) if rank_of($status) > rank_of($mutant->{status});
         }
+    };
+    # Nothing of it counts any more
+    my $drop = sub ($test) {
+        my @left = grep { $_->[0] ne $test } splice @results;
+        %mutants = ();
+        $add->(@$_) for @left;
     };
     my $give_up = sub ($test, $reason, $output) {
         push @broken, my $broken = { test => $test, reason => $reason, output => $output };
@@ -126,13 +133,13 @@ sub run ($self) {
     # there is enough to do, several processes run the same test, and each mutant is for the first one that gets to it.
     my @ids   = sort keys %{ { map { $_->{mutants}->%* } values %recorded } };
     my $marks = @ids && Test2::Mutation::Marks->new("$directory/marks", [sort keys %recorded], \@ids);
-    my (%tried, %left, %is_alone);
+    my (%tried, %left, %has_run, %is_alone);
     my $plan;
     $plan = sub ($test) {
         my $recorded = $recorded{$test};
         my %is_done  = map { $_ => 1 } $known->(), keys $tried{$test}->%*;
-        my @to_try   = grep { !$is_done{$_} } keys %{ $left{$test} // $recorded->{differs} };
-        if (!@to_try) { $add->($test, $recorded); return }
+        my @to_try   = grep { !$is_done{$_} } keys %{ { $recorded->{differs}->%*, ($left{$test} // {})->%* } };
+        if (!@to_try) { $add->($test, $recorded) if !$has_run{$test}; return }
 
         my $shares        = $is_alone{$test} ? 1 : min($self->{jobs}, 1 + int(@to_try / ENOUGH));
         my $running       = $shares;
@@ -149,7 +156,7 @@ sub run ($self) {
             @failure = ($run->{status} ? $is_failing : $result->{error}, _read_file($run->{output})) if $run->{status} || $result->{error};
             return if --$running;
             if (!@failure) {
-                $left{$test} = {};
+                $has_run{$test} = 1;
                 for my $result (@results) {
                     $add->($test, $result);
                     $tried{$test}{$_} = 1 for keys $result->{tried}->%*;
@@ -160,13 +167,13 @@ sub run ($self) {
             $marks->forget($test);
             # It may not like to run several times at once
             if ($shares > 1) { $is_alone{$test} = 1; $pool->add_next(sub { $plan->($test) }) }
-            else             { $give_up->($test, @failure); delete $recorded{$test} }
+            else             { $drop->($test); $give_up->($test, @failure); delete $recorded{$test} }
         };
         $marks->free($test, keys $tried{$test}->%*);
         $pool->add_next(sub { return $watched->($test, [@configuration, map { ['known', $_] } $known->()], $done) }) for 1 .. $shares;
         return;
     };
-    # Once more when a mutant was left to a test that cannot be used
+    # Once more when a test cannot be used, as the others may have left a mutant to it
     for (my $count = -1; $count < @broken;) {
         $count = @broken;
         for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) { $pool->add(sub { $plan->($test) }) }

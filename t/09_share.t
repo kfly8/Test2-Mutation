@@ -56,4 +56,25 @@ subtest 'a mutant that was left to a test that fails later' => sub {
     is $starts{'t/b.t'}, 3, 'in another run';
 };
 
+# "a" fails as in the last test. "b" has noticed another mutant before, and fails when it runs again.
+subtest 'a test that fails when it runs once more' => sub {
+    my $wait   = 'my sub wait_for ($path) { for (1 .. 200) { return if -e $path; select undef, undef, undef, 0.05 } } my sub make ($path) { open my $out, ">", $path or die }';
+    my $result = mutate_with(
+        2,
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\nsub g (\$n) { return \$n + 2 }\n1;\n",
+        't/a.t' => "use v5.38; use Test2::V0; use My; $wait my \$two = My::f(1); make('spoiled') if \$two != 2; is \$two, 2; wait_for('left') if -e 'spoiled'; ok !-e 'spoiled'; $busy done_testing;\n",
+        't/b.t' => "use v5.38; use Test2::V0; use My; $wait ok !-e 'left'; is My::g(1), 3; if (-e 'ran') { wait_for('spoiled'); select undef, undef, undef, 0.3 } make('ran'); is My::f(1), 2; $busy END { make('left') if -e 'spoiled' } done_testing;\n",
+    );
+    is [map { $_->{test} } $result->{broken}->@*], ['t/a.t', 't/b.t'], 'both fail';
+    is [map { $_->{status} } $result->{mutants}->@*], [], 'nothing that they have noticed counts';
+};
+
+subtest 'a module that is loaded twice' => sub {
+    my @files = (
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
+        't/my.t'    => "use v5.38; use Test2::V0; use My; My::f(1); { no warnings 'redefine'; delete \$INC{'My.pm'}; require My } is My::f(1), 2; $busy done_testing;\n",
+    );
+    for my $exact (0, 1) { is statuses(mutate(@files, { exact => $exact, jobs => $_ })), ['2:23 + -> - killed'], "exact => $exact, jobs => $_" for 1, 2 }
+};
+
 done_testing;
