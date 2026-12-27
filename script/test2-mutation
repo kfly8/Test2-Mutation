@@ -91,6 +91,9 @@ Lets each mutant run to the end of the test file, and not only to the end of the
 changed code. This is slower, and also notices what one subtest leaves behind for another one. A loop
 that never ends is only found by the time it takes, and not by counting.
 
+Also, each test starts a second time for its mutants. Otherwise it runs in two processes up to its end, first without
+mutations. A file that the first one removes, or text that it reads from a pipe, is not there for the other.
+
 =item -v, --verbose
 
 Also shows the mutants that the tests have noticed.
