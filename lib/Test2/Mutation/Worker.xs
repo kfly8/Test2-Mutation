@@ -56,6 +56,7 @@ static bool     collecting;
 static pid_t    parent;             /* the process of the test file, which the mutants start from */
 static pid_t    original;           /* the one that the test has started in */
 static bool     is_mutant;
+static pid_t    mutant;             /* the process with the mutation, and not the ones that it starts */
 static int      current;            /* in a mutant: what it does */
 static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
@@ -195,8 +196,12 @@ static void tell(char verdict) {
 
 /* The op that a mutant has changed. For a condition it is the operand, and not the op. */
 static OP *pp_mutated(pTHX) {
-    /* A loop that never ends is found by counting, long before the clock would */
-    if (visits_left != UNKNOWN && visits_left-- == 0) { tell(ENDLESS); _exit(1); }
+    /* A loop that never ends is found by counting, long before the clock would. In a process that the test has
+     * started the number means nothing: nobody has counted there without the mutation. */
+    if (visits_left != UNKNOWN && visits_left-- == 0) {
+        if (getpid() == mutant) { tell(ENDLESS); _exit(1); }
+        visits_left = UNKNOWN;
+    }
     if (current < 0) {
         const bool is_true = current == NEGATE ? !SvTRUE(*PL_stack_sp) : PL_op->op_type != OP_AND;
         *PL_stack_sp = boolSV(is_true);
@@ -277,6 +282,7 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     visits_left  = point->visits == UNKNOWN ? UNKNOWN : ENOUGH_VISITS + 100 * point->visits;
     last_subtest = point->last_subtest;
     is_mutant = TRUE;
+    mutant = getpid();
     current = what;
     Zero(&limit, 1, struct itimerval);
     limit.it_value.tv_sec = cpu_limit / 1000; limit.it_value.tv_usec = (cpu_limit % 1000) * 1000;
