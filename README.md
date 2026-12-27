@@ -51,11 +51,10 @@ It works with tests that use [Test::More](https://metacpan.org/pod/Test%3A%3AMor
 Most tools run your tests from the start for every mutant. Test2::Mutation forks in the middle of a test instead:
 
 1. A test file runs as usual, up to the first operator where a mutation makes a difference.
-2. There, the process forks. The child continues with the mutated operator, and the parent waits until a test fails or
-the tests are over.
+2. There, the process forks. The child continues with the mutated operator, and the parent waits for the result.
 3. The parent continues without the mutation, up to the next one.
 
-So perl starts and compiles your modules once for each test file, or twice for a slow one, and not for each mutant.
+So perl does not start and compile your modules again for every mutant.
 See [docs/design.md](https://github.com/kfly8/Test2-Mutation/blob/main/docs/design.md) for the details.
 
 # PERFORMANCE
@@ -115,6 +114,7 @@ This module is experimental. Its output and its methods may change.
 - Only code in subs is mutated.
 - `!`, `++`, constants and code in a string `eval` are not mutated.
 - A mutant may do the same as the original code. No test can kill it.
+- When a subtest depends on an earlier one, `--exact` is needed.
 
 # METHODS
 

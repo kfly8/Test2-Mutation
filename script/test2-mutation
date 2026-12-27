@@ -152,11 +152,11 @@ A test has failed, as it should.
 
 =item timeout
 
-The mutant does not end, such as in a loop. This counts as killed.
+The mutant takes too long, such as in a loop that never ends. This counts as killed.
 
 =item survived
 
-The mutated code has run, and no test has failed. Add a test, or remove code that does not matter. When the mutant does
+The tests run this code, but none fails with the mutation. Add a test, or remove code that does not matter. When the mutant does
 the same as the original code, leave it.
 
 =item not reached

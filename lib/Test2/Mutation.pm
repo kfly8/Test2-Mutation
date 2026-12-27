@@ -309,8 +309,7 @@ A test file runs as usual, up to the first operator where a mutation makes a dif
 
 =item 2.
 
-There, the process forks. The child continues with the mutated operator, and the parent waits until a test fails or
-the tests are over.
+There, the process forks. The child continues with the mutated operator, and the parent waits for the result.
 
 =item 3.
 
@@ -318,7 +317,7 @@ The parent continues without the mutation, up to the next one.
 
 =back
 
-So perl starts and compiles your modules once for each test file, or twice for a slow one, and not for each mutant.
+So perl does not start and compile your modules again for every mutant.
 See L<docs/design.md|https://github.com/kfly8/Test2-Mutation/blob/main/docs/design.md> for the details.
 
 =head1 PERFORMANCE
@@ -377,6 +376,8 @@ This module is experimental. Its output and its methods may change.
 =item * C<!>, C<++>, constants and code in a string C<eval> are not mutated.
 
 =item * A mutant may do the same as the original code. No test can kill it.
+
+=item * When a subtest depends on an earlier one, C<--exact> is needed.
 
 =back
 
