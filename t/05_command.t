@@ -37,7 +37,7 @@ subtest 'the example of the documentation' => sub {
     my ($tests) = read_file('eg/price/t/price.t') =~ /^((?:is .*\n)+)/m;
     like $pod, qr/\n\n\Q$code\E\n/, 'and so is the code';
     like $pod, qr/\n\Q$tests\E\n/, 'and the tests';
-    unlike +(command('eg/price'))[0], qr/killed$/m, 'without -v, there are only the others';
+    is [(command('eg/price'))[0] =~ /^lib.* (\w+)$/mg], ['survived'], 'without -v, there are only the others';
 };
 
 subtest 'options' => sub {
