@@ -77,7 +77,7 @@ sub _start ($self, $job) {
     # A module that is not installed, such as this one, may come from PERL5LIB or -I
     my @include = map { "-I$_" } $self->{include}->@*, grep { !ref } @INC;
     # A test may start another perl, which finds the modules as with prove
-    my $library = join $Config{path_sep}, (map { File::Spec->rel2abs($_) } $self->{include}->@*), $ENV{PERL5LIB} // ();
+    my $library = join $Config{path_sep}, (map { File::Spec->rel2abs($_) } $self->{include}->@*), $ENV{PERL5LIB} // $ENV{PERLLIB} // ();
     $run{start} = $run{since} = Time::HiRes::time();
     my $pid = fork // die "fork: $!";
     if (!$pid) {
