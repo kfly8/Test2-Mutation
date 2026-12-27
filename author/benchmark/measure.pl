@@ -21,6 +21,7 @@ my $test2_mutation = {
     times   => 5,
     version => 'test2-mutation --version',
     command => sub ($jobs) { "test2-mutation -j $jobs" },
+    most    => 1,    # as exit status. More when a test could not be used, and then the mutants are not all tried.
     count   => sub ($output) {
         my ($mutants, $counts) = $output =~ /^(\d+) mutants: (.*)\. The tests notice/m or return;
         my %count = map { reverse split / /, $_, 2 } split /, /, $counts;
@@ -154,6 +155,7 @@ sub measure ($benchmark) {
         my @seconds;
         for (1 .. $benchmark->{times} // 1) {
             my ($output, $status, $seconds) = run($benchmark, $command, $benchmark->{report} // ':');
+            die "$result{name} fails:\n$output\n" if $status > ($benchmark->{most} // 255);
             my $count = $benchmark->{count}->($output) or die "Cannot read what $result{name} prints:\n", substr($output, -3000), "\n";
             die "$result{name} has no mutants\n" if !$count->{mutants};
             %result = (%result, %$count) if $jobs == 1;
