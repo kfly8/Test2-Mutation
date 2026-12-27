@@ -22,6 +22,8 @@ sub new ($class, %options) {
         tests   => $options{tests}   // [_find('t', qr/\.t\z/)],
         timeout => $options{timeout} // 5,
         exact   => $options{exact},
+        # For the tests of this module: the seconds after which a test may be stuck
+        patience => $options{patience} // 30,
     }, $class;
     die "No module to change\n" if !$self->{files}->@*;
     die "No test to run\n"      if !$self->{tests}->@*;
@@ -57,12 +59,12 @@ sub run ($self) {
         my ($configuration, $report) = map { "$directory/$_" } qw(configuration report);
         unlink $report;
         _write_file($configuration, map { join("\t", @$_) . "\n" } ['report', $report], @files, @configuration);
-        my ($status, $seconds) = $self->_run_test($test, $output, "-MTest2::Mutation::Worker=$configuration");
+        my ($status, @times) = $self->_run_test($test, $output, "-MTest2::Mutation::Worker=$configuration", $report);
         my $result = read_report($report);
         $is_loaded{$_} = 1 for $result->{loaded}->@*;
         # Only when the process that waits for it was killed
         kill KILL => -$result->{recorder} if $result->{recorder} && !$result->{outcome};
-        return $result, $status, $seconds;
+        return $result, $status, \@times;
     };
     my $known = sub { grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants };
     my $add   = sub ($test, $result) {
@@ -81,11 +83,12 @@ sub run ($self) {
 
     # A quick test gets its mutants at once. A slow one is only recorded: this tells which mutations make a
     # difference there, and how long is too long.
-    my (%recorded, %seconds);
+    my (%recorded, %times);
+    my @limits = (['timeout', $self->{timeout}], ['patience', $self->{patience}]);
     for my $test ($self->{tests}->@*) {
-        my ($result, $status, $seconds) = $run->(
+        my ($result, $status, $times) = $run->(
             $test,
-            ['timeout', $self->{timeout}],
+            @limits,
             ['split', QUICK],
             ($self->{exact} ? ['exact'] : ()),
             (map { ['known', $_] } $known->()),
@@ -95,7 +98,7 @@ sub run ($self) {
         $outcome = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($status || $result->{error});
         if ($outcome eq 'failed') {
             # The test may not like to go on in another process
-            ($result, $status, $seconds) = $run->($test, ['record']);
+            ($result, $status, $times) = $run->($test, ['record']);
             $outcome = 'recorded';
         }
         elsif ($outcome eq 'later') { $status = 0 }    # it was left in the middle
@@ -106,11 +109,11 @@ sub run ($self) {
         }
         elsif ($result->{error})    { $give_up->($test, $result->{error}) }
         elsif ($outcome eq 'tried') { $add->($test, $result) }
-        else                        { ($recorded{$test}, $seconds{$test}) = ($result, $seconds) }
+        else                        { ($recorded{$test}, $times{$test}) = ($result, $times) }
     }
 
     # The quickest go first, as a mutant that one of them notices is not tried again
-    for my $test (sort { $seconds{$a} <=> $seconds{$b} || $a cmp $b } keys %recorded) {
+    for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) {
         my $result   = $recorded{$test};
         my @known    = $known->();
         my %is_known = map { $_ => 1 } @known;
@@ -118,8 +121,8 @@ sub run ($self) {
             my $seen = $self->{exact} ? {} : $result->{seen};
             ($result, my $status) = $run->(
                 $test,
-                ['timeout', $self->{timeout}],
-                ['seconds', $seconds{$test}],
+                @limits,
+                ['times', $times{$test}->@*],
                 (map { ['known', $_] } @known),
                 (map { ['seen', $_, $seen->{$_}->@*] } sort keys %$seen),
             );
@@ -133,7 +136,9 @@ sub run ($self) {
     return { mutants => \@sorted, broken => \@broken, unused => [grep { !$is_loaded{$_} } $self->{files}->@*] };
 }
 
-sub _run_test ($self, $test, $output, @options) {
+# Returns the exit status, the seconds of the CPU, and the ones of the clock
+sub _run_test ($self, $test, $output, $option = undef, $report = undef) {
+    my @options = $option // ();
     open my $in, '<', $test or die "$test: $!";
     my $first = <$in> // '';
     push @options, $1 if $first =~ /\A#!.*\bperl\b.*\s(-[wtT]+)/;
@@ -141,6 +146,7 @@ sub _run_test ($self, $test, $output, @options) {
     # A module that is not installed, such as this one, may come from PERL5LIB or -I
     my @include = map { "-I$_" } $self->{include}->@*, grep { !ref } @INC;
     my (undef, undef, @before) = times;
+    my $start = Time::HiRes::time();
     my ($pid, $signal);
     {
         # The test does not get a signal that is only for this process, and would go on
@@ -148,7 +154,18 @@ sub _run_test ($self, $test, $output, @options) {
         local @SIG{@stops} = (sub ($name) { $signal = $name; _stop($pid, $name) if $pid }) x @stops;
         $pid = _start($output, $^X, @include, @options, $test);
         _stop($pid, $signal) if $signal;
-        waitpid $pid, 0;
+        local $SIG{CHLD} = sub { };    # it ends the sleep
+        my ($written, $since) = (0, $start);
+        while (waitpid($pid, POSIX::WNOHANG) == 0) {
+            Time::HiRes::sleep(0.05);
+            # A mutant may have taken what the test itself waits for, such as the text in a pipe
+            my $now = $report && -s $report or next;
+            if ($now != $written) { ($written, $since) = ($now, Time::HiRes::time()) }
+            elsif (Time::HiRes::time() - $since > $self->{patience}) {
+                my $longest = read_report($report)->{longest} // next;
+                _stop($pid, 'KILL') if Time::HiRes::time() - $since > $longest;
+            }
+        }
     }
     my $status = $?;
     if ($signal) {
@@ -157,7 +174,7 @@ sub _run_test ($self, $test, $output, @options) {
         die "stopped by SIG$signal\n";
     }
     my (undef, undef, @after) = times;
-    return $status, $after[0] + $after[1] - $before[0] - $before[1];
+    return $status, $after[0] + $after[1] - $before[0] - $before[1], Time::HiRes::time() - $start;
 }
 
 # A test may need a moment to clean up, or not care about the signal. It is sent again before SIGKILL, as a

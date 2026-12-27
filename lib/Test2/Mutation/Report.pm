@@ -16,7 +16,7 @@ sub rank_of ($status) {
 # What Test2::Mutation::Worker has written
 sub read_report ($path) {
     my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {});
-    my (%ids_of, %tried, %is_blocked, %is_reached, %is_elsewhere, %is_different, $is_complete);
+    my (%ids_of, %tried, %is_blocked, %is_reached, %is_recorded, %is_elsewhere, %is_different, $is_complete, $is_in_recorder);
     # None when the test did not load any of the files
     open my $in, '<', $path or return \%result;
     local $/ = "\n";    # it is also read in the middle of a test
@@ -45,22 +45,23 @@ sub read_report ($path) {
             $seen->[1] = $last_subtest if $last_subtest < 0 || $seen->[1] >= 0 && $last_subtest > $seen->[1];
         }
         elsif ($kind eq 'blocked')   { $is_blocked{ $ids_of{ $values[0] }[ $values[1] ] } = 1 }
-        elsif ($kind eq 'reached')   { $is_reached{$_}   = 1 for $ids_of{ $values[0] }->@* }
+        elsif ($kind eq 'reached')   { ($is_in_recorder ? \%is_recorded : \%is_reached)->{$_} = 1 for $ids_of{ $values[0] }->@* }
         elsif ($kind eq 'elsewhere') { $is_elsewhere{$_} = 1 for $ids_of{ $values[0] }->@* }
         elsif ($kind eq 'loaded')    { push $result{loaded}->@*, $values[0] }
         elsif ($kind eq 'error')     { $result{error} //= $values[0] }
-        elsif ($kind eq 'recorder')  { $result{recorder} = $values[0] }
-        elsif ($kind eq 'outcome')   { $result{outcome} = $values[0] }
+        # What follows, up to the outcome, was in another process than the one that tries the mutants
+        elsif ($kind eq 'recorder')  { ($result{recorder}, $is_in_recorder) = ($values[0], 1) }
+        elsif ($kind eq 'outcome')   { ($result{outcome}, $result{longest}, $is_in_recorder) = (@values, 0) }
         elsif ($kind eq 'end')       { $is_complete = 1 }
     }
     # Nobody knows in which subtest a process of the test was there
     $result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} }[1] = -1 for keys %is_elsewhere;
     # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
-    $result{differs} = $is_complete ? \%is_different : \%is_reached;
-    # A mutant that is reached and not tried would have done the same, unless something was in the way, or the
-    # test only gets there in the process that records
+    $result{differs} = $is_complete ? \%is_different : { %is_reached, %is_recorded };
+    # A mutant that is reached and not tried would have done the same, unless something was in the way, or only
+    # another process gets there
     for my $id (keys $result{mutants}->%*) {
-        my $is_missed = $is_blocked{$id} || $is_different{$id} || $is_elsewhere{$id} && !$is_reached{$id};
+        my $is_missed = $is_blocked{$id} || !$is_reached{$id} && ($is_recorded{$id} || $is_elsewhere{$id});
         $result{status}{$id} = $tried{$id} // ($is_missed ? 'not tried' : $is_reached{$id} ? 'survived' : 'not reached');
     }
     return \%result;

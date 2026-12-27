@@ -22,7 +22,7 @@
 #  error "Test2::Mutation does not support a Perl built with PERL_RC_STACK"
 #endif
 
-enum { MAX_CHOICES = 3, KEPT_FDS = 1024, ENOUGH_VISITS = 100000, RECORDER_LIMIT = 30000 };
+enum { MAX_CHOICES = 3, KEPT_FDS = 1024, ENOUGH_VISITS = 100000 };
 
 /* What a mutation does. Otherwise it is the type of another op. */
 enum { NEGATE = -1, NEVER = -2 };
@@ -67,6 +67,7 @@ static IV   visits_left;            /* in a mutant: until it is taken for endles
 static int  last_subtest;           /* in a mutant: the one after which nothing can change, or UNKNOWN */
 static char    *report_path;
 static IV       cpu_limit, wall_limit;  /* in milliseconds */
+static IV       recorder_limit;     /* the same */
 static peep_t   previous_peep;
 
 /* ---- Points ---- */
@@ -253,13 +254,13 @@ static void hide_process(pTHX) {
 }
 
 /* Calls a function of Worker.pm between two ops */
-static bool call_worker(pTHX_ const char *name, SV *argument) {
+static bool call_worker(pTHX_ const char *name, NV first, NV second) {
     bool result;
     OP *op = PL_op;
     dSP;
     ENTER; SAVETMPS;
     PUSHSTACKi(PERLSI_REQUIRE);
-    PUSHMARK(SP); XPUSHs(argument); PUTBACK;
+    PUSHMARK(SP); mXPUSHn(first); mXPUSHn(second); PUTBACK;
     call_pv(name, G_SCALAR);
     SPAGAIN; result = SvTRUEx(POPs); PUTBACK;
     POPSTACK;
@@ -280,7 +281,7 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     setitimer(ITIMER_VIRTUAL, &limit, NULL); /* not the clock of alarm, which the tests may use */
 
     hide_process(aTHX);
-    call_worker(aTHX_ "Test2::Mutation::Worker::_in_mutant", &PL_sv_yes);
+    call_worker(aTHX_ "Test2::Mutation::Worker::_in_mutant", 0, 0);
 
     if (what >= 0) op->op_type = what;
     op->op_ppaddr = pp_mutated;
@@ -445,7 +446,7 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
 
 /* Waits for the recorder. A signal that arrives meanwhile may be one that it waits for. Returns the seconds of
  * the CPU that it has used, or less than 0 when it has failed. */
-static NV seconds_of(pTHX_ pid_t child, int pipe_end) {
+static NV seconds_of(pTHX_ pid_t child, int pipe_end, NV *elapsed) {
     struct pollfd wanted;
     struct timeval start;
     struct rusage used;
@@ -453,12 +454,13 @@ static NV seconds_of(pTHX_ pid_t child, int pipe_end) {
     wanted.fd = pipe_end; wanted.events = POLLIN; wanted.revents = 0;
     gettimeofday(&start, NULL);
     while (wait4(child, &status, WNOHANG, &used) != child) {
-        if (stopped_by || PL_sig_pending || elapsed_since(&start) >= RECORDER_LIMIT) { end_all(child); return -1; }
+        if (stopped_by || PL_sig_pending || elapsed_since(&start) >= recorder_limit) { end_all(child); return -1; }
         if (wanted.revents) poll(NULL, 0, 1); /* closed: it is about to end */
         else poll(&wanted, 1, 50);
     }
     kill(-child, SIGKILL); /* what it has started, and did not wait for */
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return -1;
+    *elapsed = elapsed_since(&start) / 1000.0;
     return used.ru_utime.tv_sec + used.ru_stime.tv_sec + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1e6;
 }
 
@@ -468,7 +470,7 @@ static NV seconds_of(pTHX_ pid_t child, int pipe_end) {
 static bool split(pTHX) {
     kept_t kept;
     pid_t child;
-    NV seconds;
+    NV seconds, elapsed = 0;
     dSAVE_ERRNO;
 
     can_split = FALSE;
@@ -478,14 +480,14 @@ static bool split(pTHX) {
         put_back(&kept, TRUE);
         parent = getpid();
         hide_process(aTHX);
-        call_worker(aTHX_ "Test2::Mutation::Worker::_in_recorder", &PL_sv_yes);
+        call_worker(aTHX_ "Test2::Mutation::Worker::_in_recorder", 0, 0);
         RESTORE_ERRNO;
         return TRUE;
     }
-    seconds = seconds_of(aTHX_ child, kept.ends[0]);
+    seconds = seconds_of(aTHX_ child, kept.ends[0], &elapsed);
     put_back(&kept, FALSE);
     is_recording = FALSE;
-    if (!call_worker(aTHX_ "Test2::Mutation::Worker::_is_worth_it", sv_2mortal(newSVnv(seconds)))) {
+    if (!call_worker(aTHX_ "Test2::Mutation::Worker::_is_worth_it", seconds, elapsed)) {
         is_stopping = TRUE;
         PL_exit_flags |= PERL_EXIT_EXPECTED;
         my_exit(0);
@@ -555,9 +557,10 @@ PROTOTYPES: DISABLE
 VERSIONCHECK: DISABLE
 
 void
-_setup(const char *path, bool is_first, bool may_split)
+_setup(const char *path, bool is_first, IV limit)
   CODE:
-    is_recording = is_first; can_split = may_split;
+    is_recording = is_first;
+    can_split = limit > 0; recorder_limit = limit;
     report_path = savepv(path);
     parent = original = getpid();
     previous_peep = PL_peepp; PL_peepp = on_peep;

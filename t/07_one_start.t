@@ -116,6 +116,12 @@ subtest 'more than once' => sub {
         't/b.t'     => "use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
     )], [2, '2:23 + -> - killed'], 'or none, after a quick one has noticed them';
 
+    # The first process that reads it takes it from the others, which would wait forever
+    my $piped = "use My; ok 1; pipe my \$in, my \$out or die; syswrite \$out, 'x'; is My::f(1), 2; sysread \$in, my \$got, 1; is \$got, 'x'; done_testing;\n";
+    is [run_test($piped, { patience => 0.5 })], [3, '2:23 + -> - killed'], 'text in a pipe';
+    my $spoiled = mutate('lib/My.pm' => $module, 't/my.t' => "use v5.38; use Test2::V0;\n" . $piped =~ s/is (My::f\(1\)), 2;/$1;/r, { patience => 0.5 });
+    is [map { $_->{reason} } $spoiled->{broken}->@*], ['it fails when Test2::Mutation watches it'], 'a mutant that takes it';
+
     # What records is not the process that the test has started in
     is [run_test(<<'PERL')], [3, '2:23 + -> - timeout'], 'a test that waits for a signal to that one';
 use My;

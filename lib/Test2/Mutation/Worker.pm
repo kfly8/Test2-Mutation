@@ -13,7 +13,7 @@ my %known;    # the mutations that an earlier test file has noticed
 my %seen;     # how often each operator is reached without mutations, and the last subtest that does
 my @places;    # of the points, for %seen
 my $report;
-my $timeout = 0;
+my ($timeout, $patience) = (0, 0);
 my $quick;     # how long the rest of the test may take, to try the mutants now
 my $is_exact = 0;
 my $is_leaving = 0;
@@ -22,7 +22,7 @@ my $mutant = 0;    # its process
 # perl -MTest2::Mutation::Worker=CONFIGURATION test.t
 sub import ($class, $configuration = undef) {
     return if !defined $configuration;
-    my ($seconds, $is_recording);
+    my (@times, $is_recording);
     open my $in, '<', $configuration or die "$configuration: $!";
     while (my $line = <$in>) {
         chomp $line;
@@ -31,23 +31,34 @@ sub import ($class, $configuration = undef) {
         elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
         elsif ($key eq 'seen')    { $seen{ $values[0] } = [@values[1, 2]] }
         elsif ($key eq 'report')  { $report = $values[0] }
-        elsif ($key eq 'timeout') { $timeout = $values[0] }
-        elsif ($key eq 'exact')   { $is_exact = 1 }
+        elsif ($key eq 'timeout')  { $timeout = $values[0] }
+        elsif ($key eq 'patience') { $patience = $values[0] }
+        elsif ($key eq 'exact')    { $is_exact = 1 }
         # One of these. The last one tells how long the test takes without mutations.
         elsif ($key eq 'record')  { $is_recording = 1 }
         elsif ($key eq 'split')   { $is_recording = 1; $quick = $values[0] }
-        elsif ($key eq 'seconds') { $seconds = $values[0] }
+        elsif ($key eq 'times')   { @times = @values }
     }
     close $in;
-    _setup($report, $is_recording // 0, defined $quick);
-    _limit_mutants($seconds) if defined $seconds;
+    _setup($report, $is_recording // 0, defined $quick ? 1000 * $patience : 0);
+    _start_trying(@times) if @times;
     _watch_subtests() if $INC{'Test2/API.pm'};
     _watch_require();
 }
 
-sub _limit_mutants ($seconds) {
-    my $cpu = 0.3 + 3 * $seconds;
-    _set_limits(1000 * $cpu, 1000 * ($timeout + $cpu));
+# With the seconds of the CPU and of the clock that the test takes without mutations
+sub _start_trying ($seconds, $elapsed) {
+    my $cpu     = 0.3 + 3 * $seconds;
+    my $longest = $timeout + $cpu;
+    _set_limits(1000 * $cpu, 1000 * $longest);
+    # Between two lines of the report, the test itself may go on for a while, too
+    _report('outcome', 'tried', $longest + 3 * $elapsed + $patience);
+}
+
+sub _report (@values) {
+    open my $out, '>>', $report or die "$report: $!";
+    say $out join "\t", @values;
+    close $out or die "$report: $!";
 }
 
 # The test loads the modules itself, when it wants to, so that nothing changes for it
@@ -148,27 +159,24 @@ sub _aim_all ($from, $addresses, $operators) {
 # ---- Around the first mutant ----
 
 # In the child, which goes on without mutations. It ends as the test does.
-sub _in_recorder ($) {
-    open my $out, '>>', $report or die "$report: $!";
-    say $out "recorder\t$$";
-    close $out;
+sub _in_recorder (@) {
+    _report('recorder', $$);
     _copy_ipc();
 }
 
 # In the parent, once that has ended. Returns whether to go on, with mutants. The seconds are the ones that the
 # rest of the test has taken, or less than 0 when it has failed.
-sub _is_worth_it ($rest) {
-    my $result  = $rest < 0 ? {} : read_report($report);
-    my $outcome = $rest < 0 || $result->{error} ? 'failed' : $rest > $quick ? 'later' : 'tried';
-    open my $out, '>>', $report or die "$report: $!";
-    say $out "outcome\t$outcome";
-    close $out;
-    $is_leaving = $outcome ne 'tried';
-    return 0 if $is_leaving;
-
+sub _is_worth_it ($rest, $elapsed) {
+    my $result     = read_report($report);
+    my $has_failed = $rest < 0 || $result->{error};
+    if ($has_failed || $rest > $quick) {
+        _report('outcome', $has_failed ? 'failed' : 'later');
+        $is_leaving = 1;
+        return 0;
+    }
     my $seconds = 0;
     $seconds += $_ for times;
-    _limit_mutants($seconds);
+    _start_trying($seconds, $elapsed);
     %seen = $result->{seen}->%* if !$is_exact;
     _expect($_, ($seen{ $places[$_] // '' } // [-1, -1])->@*) for 0 .. $#places;
     return 1;
@@ -176,7 +184,7 @@ sub _is_worth_it ($rest) {
 
 # ---- In a mutant ----
 
-sub _in_mutant ($) {
+sub _in_mutant (@) {
     $mutant = $$;
     _silence();
     return if !$INC{'Test2/API.pm'};
@@ -222,8 +230,7 @@ END {
     }
     elsif (defined $report && _is_parent() && -e $report && !$is_leaving) {
         if (!$INC{'Test2/API.pm'} || !Test2::API::test2_stack()->all) {
-            open my $out, '>>', $report;
-            say $out "error\tit does not use Test2 or Test::More, so its failures cannot be seen";
+            _report('error', 'it does not use Test2 or Test::More, so its failures cannot be seen');
         }
         elsif (_is_recording()) { _record() }
     }
