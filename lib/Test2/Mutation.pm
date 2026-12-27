@@ -5,6 +5,7 @@ use File::Find ();
 use File::Spec ();
 use File::Temp ();
 use List::Util qw(min);
+use Test2::Mutation::Diff qw(changed_lines);
 use Test2::Mutation::Marks;
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
@@ -35,7 +36,26 @@ sub new ($class, %options) {
     die "No test to run\n"      if !$self->{tests}->@*;
     die "$self->{jobs}: not a number of jobs\n" if $self->{jobs} !~ /\A[1-9][0-9]*\z/;
     for my $path ($self->{files}->@*, $self->{tests}->@*) { die "$path: no such file\n" if !-f $path }
+    $self->_look_only_at(changed_lines($options{in_diff})) if defined $options{in_diff};
     return $self;
+}
+
+# The files may be left without any
+sub _look_only_at ($self, $changed) {
+    my %is_file = map { $_ => 1 } $self->{files}->@*;
+    $self->{lines} = \my %lines;
+    for my $path (sort keys %$changed) {
+        # "git diff" writes b/lib/Price.pm
+        my ($file) = grep { $is_file{$_} } $path, $path =~ s{\A[^/]+/}{}r or next;
+        my @source = split /\n/, _read_file($file);
+        for my $number (sort { $a <=> $b } keys $changed->{$path}->%*) {
+            next if ($source[ $number - 1 ] // '') =~ s/\r\z//r eq $changed->{$path}{$number} =~ s/\r\z//r;
+            die "$file:$number: the diff has another line here, so it is not about this version\n";
+        }
+        $lines{$file} = [sort { $a <=> $b } keys $changed->{$path}->%*];
+    }
+    $self->{files} = [grep { $lines{$_} } $self->{files}->@*];
+    return;
 }
 
 sub _find ($directory, $pattern) {
@@ -56,9 +76,11 @@ sub _name_of ($self, $path) {
 
 # Returns { mutants => [{ path, line, column, text, replacement, status, test }], broken => [{ test, reason, output }], unused => [path] }
 sub run ($self) {
+    return { mutants => [], broken => [], unused => [] } if !$self->{files}->@*;
     my $directory = File::Temp->newdir;
     my %name_of   = map { $_ => $self->_name_of($_) } $self->{files}->@*;
     my @files     = map { ['file', $name_of{$_}, $_] } sort keys %name_of;
+    push @files, map { ['lines', $_, $self->{lines}{$_}->@*] } sort keys $self->{lines}->%* if $self->{lines};
     my @limits    = (['timeout', $self->{timeout}], ['patience', $self->{patience}]);
     my $pool      = Test2::Mutation::Pool->new($self->%{qw(jobs include patience)}, directory => $directory);
     my (%mutants, @results, @broken, %is_loaded);
@@ -343,6 +365,10 @@ It depends on the tests. These are some well-known distributions with their own 
 GitHub Actions measures this after each change. The numbers, and how they are measured, are on
 L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
+A module with thousands of lines can take minutes. For a pull request, C<--in-diff> only changes the lines of a diff:
+
+    git diff --merge-base main | test2-mutation --in-diff -
+
 =head1 LIMITATIONS
 
 =over 4
@@ -381,6 +407,7 @@ The command L<test2-mutation> is the one to use. It is made with:
         timeout => 5,
         exact   => 0,
         jobs    => 1,
+        in_diff => $diff,               # the content of a unified diff, to change only its lines
     )->run;
 
     $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]

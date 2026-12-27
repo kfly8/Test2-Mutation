@@ -621,7 +621,8 @@ static OP *pp_point(pTHX) {
         }
         if (!left) op->op_ppaddr = PL_ppaddr[point->type];
     }
-    /* As long as the choices are not known, the op stays as it is */
+    /* Nothing to change here. As long as the file is compiled, the choices are not known, and the op stays as it is. */
+    else if (!point->count && !collecting) op->op_ppaddr = PL_ppaddr[point->type];
     return PL_ppaddr[point->type](aTHX);
 }
 

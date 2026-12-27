@@ -44,6 +44,16 @@ The steps:
 4. When there is nothing left to try, `op_ppaddr` is the one of the op again. The rest of the test runs at
    full speed.
 
+## Only some lines
+
+`--in-diff` takes a unified diff, as cargo-mutants does. It does not call git, so the same option is good for a commit,
+a pull request (`gh pr diff`) or `diff -u`. A list of files would be simpler, but some modules are one file with
+thousands of lines.
+
+Only the operators in the lines that the diff adds are given to the points. All tests still run once, as nobody knows
+before which of them reach these lines. A diff that cannot be read, or that is about another version of the file, is an
+error: otherwise it would look like a change that is well tested.
+
 ## Several at the same time
 
 With `-j` several test files run at the same time. This does not change what happens in each of them, only the order.
