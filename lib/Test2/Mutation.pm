@@ -108,7 +108,11 @@ sub run ($self) {
         }
         elsif ($result->{error})    { $give_up->($test, $result->{error}) }
         elsif ($outcome eq 'tried') { $add->($test, $result) }
-        else                        { ($recorded{$test}, $times{$test}) = ($result, $times) }
+        else {
+            $recorded{$test} = $result;
+            # Without the time up to the first mutant, if that is known
+            $times{$test} = [$result->{rest} // $times->[0], $times->[1]];
+        }
     }
 
     # The quickest go first, as a mutant that one of them notices is not tried again
@@ -121,7 +125,7 @@ sub run ($self) {
             ($result, my $status) = $run->(
                 $test,
                 @limits,
-                ['times', $times{$test}->@*],
+                ['times', $times{$test}->@*, $self->{exact} ? () : $result->{visits}->@*],
                 (map { ['known', $_] } @known),
                 (map { ['seen', $_, $seen->{$_}->@*] } sort keys %$seen),
             );

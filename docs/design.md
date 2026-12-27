@@ -20,6 +20,8 @@ A test that fails in the child is left out, once it has also failed on its own. 
 - whether a change would make a difference. When there is nothing left to try, the test does not run again.
 - how often it is reached. A mutant that gets there 100 times as often, and 100000 times more, is taken for a loop
   that never ends. StrykerJS counts, too.
+- how often all of them together are reached, up to the end of each subtest. A loop may never end without the operator
+  that has changed. So a mutant is also taken for one when it needs 3 times as many as were left, and 100000 more.
 - the last subtest that reaches it, among the ones of the test file itself. A mutant that gets from there to the next
   test has survived: the rest would do the same as without the change. This is what other tools do, too, when they only
   run the test cases that cover a line. It is wrong when a subtest leaves something behind that another one looks at,
@@ -84,8 +86,10 @@ The steps:
 - A comparison that is done twice gives its warnings twice, and calls the overloaded operators twice. So only
   defined numbers and strings are compared to know whether a change matters. For the others it forks at once.
 - Perl reuses the addresses of the ops that it frees. The last op at an address is the one that counts.
-- A loop that never ends may not get to the changed operator again. It uses the CPU, so `ITIMER_VIRTUAL` stops it:
-  the clock of `alarm` belongs to the test. For one that waits, the parent has a clock too.
+- A loop that never ends may not get to any operator of the files. It uses the CPU, so `ITIMER_PROF` stops it: the
+  clock of `alarm` belongs to the test. For one that waits, the parent has a clock too.
+- A process that the test starts from a mutant has the numbers of the mutant, but nobody has counted in such a process
+  without the change. So it is never taken for a loop that never ends.
 
 ## How it is checked
 

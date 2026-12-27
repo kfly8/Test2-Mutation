@@ -44,11 +44,13 @@ sub import ($class, $configuration = undef) {
     _watch_require();
 }
 
-# With the seconds of the CPU and of the clock that the test takes without mutations
-sub _start_trying ($seconds, $elapsed) {
+# With the seconds of the CPU and of the clock that the test takes without mutations, and how often it has got to the
+# operators of the files, at the end and at the end of each subtest
+sub _start_trying ($seconds, $elapsed, @visits) {
     my $cpu     = 0.3 + 3 * $seconds;
     my $longest = $timeout + $cpu;
     _set_limits(1000 * $cpu, 1000 * $longest);
+    _set_visits_at_end($_, $visits[$_]) for 0 .. $#visits;
     # Between two lines of the report, the test itself may go on for a while, too
     _report('outcome', 'tried', $longest + 3 * $elapsed + $patience);
 }
@@ -169,13 +171,11 @@ sub _is_worth_it ($rest, $elapsed) {
     my $has_failed = $rest < 0 || $result->{error};
     if ($has_failed || $rest > $quick) {
         # What the test does at its end may not take long now
-        _report('outcome', $has_failed ? 'failed' : 'later', $patience);
+        _report('outcome', $has_failed ? 'failed' : 'later', $patience, $rest);
         $is_leaving = 1;
         return 0;
     }
-    my $seconds = 0;
-    $seconds += $_ for times;
-    _start_trying($seconds, $elapsed);
+    _start_trying($rest, $elapsed, $result->{visits}->@*);
     %seen = $result->{seen}->%*;
     _expect($_, ($seen{ $places[$_] // '' } // [-1, -1])->@*) for 0 .. $#places;
     return 1;

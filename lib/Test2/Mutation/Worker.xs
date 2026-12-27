@@ -56,6 +56,7 @@ static bool     collecting;
 static pid_t    parent;             /* the process of the test file, which the mutants start from */
 static pid_t    original;           /* the one that the test has started in */
 static bool     is_mutant;
+static pid_t    mutant;             /* the process with the mutation, and not the ones that it starts */
 static int      current;            /* in a mutant: what it does */
 static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
@@ -65,6 +66,10 @@ static bool can_split;              /* the first mutant may start from here, see
 static int  subtest;                /* how many there were, without the ones inside of others */
 static bool is_in_subtest;
 static IV   visits_left;            /* in a mutant: until it is taken for endless, or UNKNOWN */
+static IV   all_visits;             /* of all points up to now, and in a mutant up to its start */
+static IV   all_visits_left = UNKNOWN;  /* in a mutant: the same as visits_left */
+static IV  *visits_at_end;          /* all_visits at the end of each subtest, and in 0 at the end of the test */
+static int  subtest_room;
 static int  last_subtest;           /* in a mutant: the one after which nothing can change, or UNKNOWN */
 static char    *report_path;
 static struct stat output;          /* where the test writes to, unless it has something else in mind */
@@ -193,10 +198,48 @@ static void tell(char verdict) {
     while (write(verdict_end, &verdict, 1) < 0 && errno == EINTR) ;
 }
 
+/* A loop that never ends is found by counting, long before the clock would. In a process that the test has started
+ * the numbers mean nothing: nobody has counted there without the mutation. */
+static void take_for_endless(void) {
+    if (getpid() == mutant) { tell(ENDLESS); _exit(1); }
+    visits_left = all_visits_left = UNKNOWN;
+}
+
+/* The loop may not get to the op that has changed again, but to the others of the module */
+static void count_visit(void) {
+    if (!is_mutant) all_visits++;
+    else if (all_visits_left != UNKNOWN && all_visits_left-- == 0) take_for_endless();
+}
+
+/* While recording, or when it is known from there. Without the number of a subtest it is for the whole test. */
+static void set_visits_at_end(int number, IV visits) {
+    if (number >= subtest_room) {
+        const int from = subtest_room;
+        int i;
+        subtest_room = 2 * number + 16;
+        Renew(visits_at_end, subtest_room, IV);
+        for (i = from; i < subtest_room; i++) visits_at_end[i] = UNKNOWN;
+    }
+    visits_at_end[number] = visits;
+}
+
+/* How many visits a mutant may need */
+static IV enough_visits(int last) {
+    const IV end = last == UNKNOWN ? 0 : last;
+    if (end >= subtest_room || visits_at_end[end] == UNKNOWN) return UNKNOWN;
+    return ENOUGH_VISITS + 3 * (visits_at_end[end] > all_visits ? visits_at_end[end] - all_visits : 0);
+}
+
+/* An op with nothing left to try, or any other one in a mutant */
+static OP *pp_counted(pTHX) {
+    count_visit();
+    return PL_ppaddr[PL_op->op_type](aTHX);
+}
+
 /* The op that a mutant has changed. For a condition it is the operand, and not the op. */
 static OP *pp_mutated(pTHX) {
-    /* A loop that never ends is found by counting, long before the clock would */
-    if (visits_left != UNKNOWN && visits_left-- == 0) { tell(ENDLESS); _exit(1); }
+    count_visit();
+    if (visits_left != UNKNOWN && visits_left-- == 0) take_for_endless();
     if (current < 0) {
         const bool is_true = current == NEGATE ? !SvTRUE(*PL_stack_sp) : PL_op->op_type != OP_AND;
         *PL_stack_sp = boolSV(is_true);
@@ -276,11 +319,13 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     OP *op = point->op;
     visits_left  = point->visits == UNKNOWN ? UNKNOWN : ENOUGH_VISITS + 100 * point->visits;
     last_subtest = point->last_subtest;
+    all_visits_left = enough_visits(last_subtest);
     is_mutant = TRUE;
+    mutant = getpid();
     current = what;
     Zero(&limit, 1, struct itimerval);
     limit.it_value.tv_sec = cpu_limit / 1000; limit.it_value.tv_usec = (cpu_limit % 1000) * 1000;
-    setitimer(ITIMER_VIRTUAL, &limit, NULL); /* not the clock of alarm, which the tests may use */
+    setitimer(ITIMER_PROF, &limit, NULL); /* not the clock of alarm, which the tests may use */
 
     hide_process(aTHX);
     call_worker(aTHX_ "Test2::Mutation::Worker::_in_mutant", 0, 0);
@@ -337,7 +382,7 @@ static const char *result_of(pid_t child, int pipe_end) {
         else { wanted.revents = 0; poll(&wanted, 1, 50); }
     }
     kill(-child, SIGKILL); /* what it has started, and did not wait for */
-    if (verdict == ENDLESS || (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM)) return "timeout";
+    if (verdict == ENDLESS || (WIFSIGNALED(status) && WTERMSIG(status) == SIGPROF)) return "timeout";
     return verdict == SURVIVED ? "survived" : "killed";
 }
 
@@ -551,9 +596,11 @@ static OP *pp_point(pTHX) {
     /* In a mutant, and in a process that the test itself has started. What fails there is seen elsewhere. */
     if (getpid() != parent) {
         if (!is_mutant && point->count) report("elsewhere\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1));
-        op->op_ppaddr = PL_ppaddr[point->type];
+        op->op_ppaddr = is_mutant && point->count ? pp_counted : PL_ppaddr[point->type];
+        return op->op_ppaddr(aTHX);
     }
-    else if (point->count && !is_stopping) {
+    else if (point->count) count_visit();
+    if (point->count && !is_stopping) {
         if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
         if (is_recording && (!record(aTHX_ point) || split(aTHX))) return PL_ppaddr[point->type](aTHX);
         for (choice = 0; choice < point->count; choice++) {
@@ -565,7 +612,7 @@ static OP *pp_point(pTHX) {
             }
             else if (try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX);
         }
-        if (!left) op->op_ppaddr = PL_ppaddr[point->type];
+        if (!left) op->op_ppaddr = pp_counted; /* for the next mutants */
     }
     /* As long as the choices are not known, the op stays as it is */
     return PL_ppaddr[point->type](aTHX);
@@ -590,6 +637,11 @@ void
 _set_limits(IV cpu, IV wall)
   CODE:
     cpu_limit = cpu; wall_limit = wall;
+
+void
+_set_visits_at_end(int number, IV visits)
+  CODE:
+    set_visits_at_end(number, visits);
 
 UV
 _collect()
@@ -650,7 +702,10 @@ _record()
         for (choice = 0; choice < point->count; choice++) fprintf(out, "\t%d", point->choices[choice].matters);
         fprintf(out, "\n");
     }
-    fprintf(out, "end\n");
+    set_visits_at_end(0, all_visits);
+    fprintf(out, "end");
+    for (i = 0; i <= (Size_t)subtest; i++) fprintf(out, "\t%" IVdf, (int)i < subtest_room ? visits_at_end[i] : UNKNOWN);
+    fprintf(out, "\n");
     fclose(out);
 
 void
@@ -662,6 +717,7 @@ _enter_subtest()
 void
 _leave_subtest()
   CODE:
+    if (is_recording && is_in_subtest) set_visits_at_end(subtest, all_visits);
     is_in_subtest = FALSE;
 
 bool

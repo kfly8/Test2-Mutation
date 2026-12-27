@@ -15,7 +15,7 @@ sub rank_of ($status) {
 
 # What Test2::Mutation::Worker has written
 sub read_report ($path) {
-    my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {});
+    my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {}, visits => []);
     my (%ids_of, %tried, %is_blocked, %is_reached, %is_recorded, %is_elsewhere, %is_different, $is_complete, $is_in_recorder);
     # None when the test did not load any of the files
     open my $in, '<', $path or return \%result;
@@ -51,8 +51,8 @@ sub read_report ($path) {
         elsif ($kind eq 'error')     { $result{error} //= $values[0] }
         # What follows, up to the outcome, was in another process than the one that tries the mutants
         elsif ($kind eq 'recorder')  { ($result{recorder}, $is_in_recorder) = ($values[0], 1) }
-        elsif ($kind eq 'outcome')   { ($result{outcome}, $result{longest}, $is_in_recorder) = (@values, 0) }
-        elsif ($kind eq 'end')       { $is_complete = 1 }
+        elsif ($kind eq 'outcome')   { ($is_in_recorder, @result{qw(outcome longest rest)}) = (0, @values) }
+        elsif ($kind eq 'end')       { ($is_complete, $result{visits}) = (1, \@values) }
     }
     # Nobody knows in which subtest a process of the test was there
     $result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} }[1] = -1 for keys %is_elsewhere;

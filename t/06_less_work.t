@@ -34,7 +34,23 @@ subtest 'no waiting for a loop that never ends' => sub {
     }
     ok $seconds{0} < $seconds{1} - 0.8, 'counting is quicker than the clock' or diag "$seconds{0} $seconds{1}";
 
+    # The changed operator is not a part of the loop
+    $files[1] = "package My; use v5.38;\nsub f (\$n) { my \$step = \$n > 2 && 1; my \$i = 0; until (\$i >= \$n) { \$i += \$step } return \$i }\n1;\n";
+    for my $exact (0, 1) {
+        my $before = (times)[2];
+        is [grep { /timeout/ } statuses(mutate(@files, { exact => $exact }))->@*], ['2:27 > -> <= timeout', '2:70 += -> -= timeout'], "an operator before the loop, exact => $exact";
+        $seconds{$exact} = (times)[2] - $before;
+    }
+    ok $seconds{0} < $seconds{1} - 0.8, 'counting the others is quicker, too' or diag "$seconds{0} $seconds{1}";
+
     is mutants('sub f () { my $i = 1; while ($i > 0 && $i < 2000) { $i -= 1 } return 1 }', 'use My; is My::f(), 1;')->[-1], '2:55 -= -> += survived', 'a loop that takes longer, but ends';
+
+    # Without a mutation nobody has counted what the child does
+    my $fork = 'my $pid = fork // die; if (!$pid) { My::total(200_000); require POSIX; POSIX::_exit(0) } waitpid $pid, 0;';
+    is statuses(mutate(
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\nsub total (\$n) { my \$sum = 0; \$sum += \$_ for 1 .. \$n; return \$sum }\n1;\n",
+        't/my.t'    => "use v5.38; use Test2::V0; use My; My::f(1); $fork is \$?, 0; done_testing;\n",
+    ))->[0], '2:23 + -> - survived', 'a process of the test that does much more';
 };
 
 subtest 'the first failure' => sub {
