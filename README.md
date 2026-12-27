@@ -61,6 +61,10 @@ test could not be used, so it also works in CI.
 
 The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
 
+**Mutants really run.** With another condition around it, code that removes files or calls a server does so where the tests
+never let it. When a module does such things, run this where it does no harm, such as in a container. A mutant can also
+use a lot of memory before it is stopped.
+
 **This is an experiment.** What it prints and its interface will change.
 
 # STATUSES

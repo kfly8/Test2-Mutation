@@ -40,8 +40,9 @@ my %configure = (
 );
 
 # perl -MTest2::Mutation::Worker=CONFIGURATION test.t
-sub import ($class, $configuration = undef) {
-    return if !defined $configuration;
+sub import ($class, @parts) {
+    return if !@parts;
+    my $configuration = join ',', @parts;    # perl splits it there
     open my $in, '<', $configuration or die "$configuration: $!";
     while (my $line = <$in>) {
         chomp $line;
