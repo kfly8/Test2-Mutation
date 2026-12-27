@@ -144,7 +144,7 @@ sub _around_condition ($mutant, $lines) {
     substr($condition[-1], $end_column) = '';
     substr($condition[0], 0, $column) = '';
     my $condition = join '', @condition;
-    return ('(', ') and 0')            if $condition !~ /\A(?:<|$reads\b|CORE::)/;
+    return ('(', ') and 0')            if $condition !~ /\A[(\s]*(?:<|$reads\b|CORE::)/;
     return ('defined($_ = ', ') and 0') if $condition =~ /\A(?:<[^<>]*>|$reads\b\s*(?:$argument)?)\z/;
     return;
 }

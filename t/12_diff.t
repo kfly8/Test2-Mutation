@@ -34,7 +34,7 @@ is diff_of('while (<$in>) { 1 }', 'while', 'never while', 1, 7, 1, 12), "-   whi
 for my $condition ('<STDIN>', 'readline($in)', 'readline $in', 'each %$h', 'glob("*.c")', 'readdir(f(1))', 'glob "*"') {
     like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(defined\(\$_ = \Q$condition\E\) and 0\)/, "also to $condition";
 }
-for my $condition ('readline($in) ne ""', 'readline($a) || (1)', '<$in> && 1', 'each %{$h}', 'readline $h->{in}') {
+for my $condition ('readline($in) ne ""', 'readline($a) || (1)', '<$in> && 1', 'each %{$h}', 'readline $h->{in}', '(<$in>)') {
     unlike diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/^\+/m, "nobody knows for $condition";
 }
 for my $condition ('$x = <$in>', 'readlines($in)', 'f(<$in>)', 'globally') {
