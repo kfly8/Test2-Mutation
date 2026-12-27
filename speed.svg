@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="314" viewBox="0 0 760 314" role="img" aria-labelledby="title description">
 <title id="title">How long it takes</title>
-<desc id="description">Try::Tiny: 0.6 s for the tests alone, 0.7 s with 15 mutants; HTTP::Date: 0.4 s for the tests alone, 1.0 s with 95 mutants; URI: 2.8 s for the tests alone, 15.9 s with 920 mutants; Moo: 3.3 s for the tests alone, 23.5 s with 434 mutants</desc>
+<desc id="description">Try::Tiny: 0.5 s for the tests alone, 0.6 s with 15 mutants; HTTP::Date: 0.3 s for the tests alone, 0.8 s with 95 mutants; URI: 2.2 s for the tests alone, 12.8 s with 920 mutants; Moo: 2.5 s for the tests alone, 18.5 s with 434 mutants</desc>
 <style>
 text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #191919 }
 .title { font-size: 17px; font-weight: 600 }
@@ -20,27 +20,27 @@ text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-s
 <text class="small" x="166" y="78">Test2::Mutation, with all mutants</text>
 <text class="name" x="24" y="119">Try::Tiny</text>
 <text class="small" x="24" y="136">0.32, 15 mutants</text>
-<path class="tests" d="M200 108 h7.64 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-7.64 z"/>
-<text class="number" x="219.6" y="119">0.6 s</text>
-<path class="mutants" d="M200 124 h10.00 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-10.00 z"/>
-<text class="number" x="222.0" y="135">0.7 s</text>
+<path class="tests" d="M200 108 h7.69 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-7.69 z"/>
+<text class="number" x="219.7" y="119">0.5 s</text>
+<path class="mutants" d="M200 124 h10.30 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-10.30 z"/>
+<text class="number" x="222.3" y="135">0.6 s</text>
 <text class="name" x="24" y="169">HTTP::Date</text>
 <text class="small" x="24" y="186">6.08, 95 mutants</text>
-<path class="tests" d="M200 158 h3.42 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-3.42 z"/>
-<text class="number" x="215.4" y="169">0.4 s</text>
-<path class="mutants" d="M200 174 h15.67 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-15.67 z"/>
-<text class="number" x="227.7" y="185">1.0 s</text>
+<path class="tests" d="M200 158 h3.32 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-3.32 z"/>
+<text class="number" x="215.3" y="169">0.3 s</text>
+<path class="mutants" d="M200 174 h15.87 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-15.87 z"/>
+<text class="number" x="227.9" y="185">0.8 s</text>
 <text class="name" x="24" y="219">URI</text>
 <text class="small" x="24" y="236">5.40, 920 mutants</text>
-<path class="tests" d="M200 208 h52.24 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-52.24 z"/>
-<text class="number" x="264.2" y="219">2.8 s</text>
-<path class="mutants" d="M200 224 h318.45 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-318.45 z"/>
-<text class="number" x="530.5" y="235">15.9 s</text>
+<path class="tests" d="M200 208 h52.36 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-52.36 z"/>
+<text class="number" x="264.4" y="219">2.2 s</text>
+<path class="mutants" d="M200 224 h325.43 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-325.43 z"/>
+<text class="number" x="537.4" y="235">12.8 s</text>
 <text class="name" x="24" y="269">Moo</text>
 <text class="small" x="24" y="286">2.005005, 434 mutants</text>
-<path class="tests" d="M200 258 h63.68 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-63.68 z"/>
-<text class="number" x="275.7" y="269">3.3 s</text>
+<path class="tests" d="M200 258 h60.49 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-60.49 z"/>
+<text class="number" x="272.5" y="269">2.5 s</text>
 <path class="mutants" d="M200 274 h472.00 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-472.00 z"/>
-<text class="number" x="684.0" y="285">23.5 s</text>
+<text class="number" x="684.0" y="285">18.5 s</text>
 <path class="axis" d="M199.5 102 V294"/>
 </svg>

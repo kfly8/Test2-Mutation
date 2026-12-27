@@ -1,7 +1,7 @@
 # How fast is Test2::Mutation?
 
-GitHub Actions writes this page after each change of [Test2::Mutation](https://github.com/kfly8/Test2-Mutation). The newest results are of [`e1f51f2`](https://github.com/kfly8/Test2-Mutation/commit/e1f51f23c9cafde41aad1755f6628199313c2dc9)
-on 2026-12-27, on a machine with this processor: INTEL(R) XEON(R) PLATINUM 8573C.
+GitHub Actions writes this page after each change of [Test2::Mutation](https://github.com/kfly8/Test2-Mutation). The newest results are of [`17de6d9`](https://github.com/kfly8/Test2-Mutation/commit/17de6d9de421f2a956b463760bd8d6f223cb6f3b)
+on 2026-12-27, on a machine with this processor: AMD EPYC 9V45 96-Core Processor.
 
 ## Well-known distributions from CPAN
 
@@ -11,10 +11,10 @@ With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 | Distribution | Noticed | Tests alone | `-j 1` | `-j 4` |
 | --- | ---: | ---: | ---: | ---: |
-| Try-Tiny-0.32 | 15 of 15 | 0.57 s | 0.69 s | 0.36 s |
-| HTTP-Date-6.08 | 77 of 95 | 0.37 s | 0.97 s | 0.68 s |
-| URI-5.40 | 792 of 920 | 2.78 s | 16 s | 6.72 s |
-| Moo-2.005005 | 343 of 434 | 3.34 s | 23 s | 11 s |
+| Try-Tiny-0.32 | 15 of 15 | 0.45 s | 0.56 s | 0.27 s |
+| HTTP-Date-6.08 | 77 of 95 | 0.28 s | 0.77 s | 0.56 s |
+| URI-5.40 | 792 of 920 | 2.19 s | 13 s | 5.46 s |
+| Moo-2.005005 | 343 of 434 | 2.51 s | 19 s | 9.43 s |
 
 ## The same logic in Perl and JavaScript
 
@@ -29,9 +29,9 @@ This is a small library for dates, written twice, function by function, and with
 | --- | ---: | ---: | ---: |
 | Mutants | 157 | 143 | 104 |
 | Noticed | 150 (96%) | 137 (96%) | 101 (97%) |
-| Tests alone | 0.07 s | 0.34 s | 0.07 s |
-| One at a time | 0.87 s | 1.81 s | 15 s |
-| 4 at a time | 0.57 s | 2.09 s | - |
+| Tests alone | 0.05 s | 0.28 s | 0.06 s |
+| One at a time | 0.71 s | 1.38 s | 12 s |
+| 4 at a time | 0.74 s | 1.59 s | - |
 | Waiting | - | - | 50 s |
 
 Test2::Mutation and StrykerJS change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments.
@@ -47,8 +47,8 @@ Test2::Mutation starts the tests once, and forks where a change first makes a di
 
 | Distribution | Tests alone | Test2::Mutation 0.0.1 | Mutants | Devel::Mutator 0.03 | Mutants | Waiting |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Try-Tiny-0.32 | 0.57 s | 0.69 s | 15 | 6.57 s | 11 | - |
-| HTTP-Date-6.08 | 0.37 s | 0.97 s | 95 | 18 s | 50 | 10 s |
+| Try-Tiny-0.32 | 0.45 s | 0.56 s | 15 | 4.83 s | 11 | - |
+| HTTP-Date-6.08 | 0.28 s | 0.77 s | 95 | 13 s | 50 | 10 s |
 
 Both do one mutant after the other here. They do not change the same things: Devel::Mutator also changes the code outside of
 subs, and has fewer changes for an operator. "Waiting" is for mutants that never end, 10 seconds for each. It is not a part of the
@@ -62,12 +62,12 @@ ideas of what to change, so the last column has the time for one mutant, one aft
 
 | Tool | Version | Language | Noticed | Tests alone | One at a time | 4 at a time | For each mutant |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Test2::Mutation | 0.0.1 | Perl | 57 of 64 | 0.06 s | 0.27 s | 0.28 s | 4 ms |
-| StrykerJS | 10.2.0 | JavaScript | 113 of 123 | 0.33 s | 1.49 s | 1.72 s | 12 ms |
-| mutmut | 3.10.0 | Python | 83 of 92 | 0.44 s | 4.86 s | 2.83 s | 53 ms |
-| Devel::Mutator | 0.03 | Perl | 33 of 34 | 0.06 s | 4.06 s | - | 119 ms |
-| Infection | 0.35.16 | PHP | 110 of 118 | 0.14 s | 16 s | 6.84 s | 138 ms |
-| cosmic-ray | 8.9.0 | Python | 261 of 308 | 0.44 s | 115 s | - | 373 ms |
+| Test2::Mutation | 0.0.1 | Perl | 57 of 64 | 0.05 s | 0.23 s | 0.23 s | 4 ms |
+| StrykerJS | 10.2.0 | JavaScript | 113 of 123 | 0.28 s | 1.24 s | 1.35 s | 10 ms |
+| mutmut | 3.10.0 | Python | 83 of 92 | 0.35 s | 3.91 s | 2.23 s | 43 ms |
+| Devel::Mutator | 0.03 | Perl | 33 of 34 | 0.04 s | 3.21 s | - | 95 ms |
+| Infection | 0.35.16 | PHP | 110 of 118 | 0.13 s | 15 s | 5.89 s | 127 ms |
+| cosmic-ray | 8.9.0 | Python | 261 of 308 | 0.35 s | 91 s | - | 294 ms |
 
 "-" is for the tools that cannot do this on their own.
 
@@ -80,6 +80,7 @@ Of Test2::Mutation, with `-j 1` / `-j 4`. The machines are not always the same, 
 
 | Date | Commit | Processor | The small library | Try-Tiny-0.32 | HTTP-Date-6.08 | URI-5.40 | Moo-2.005005 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-12-27 | [`17de6d9`](https://github.com/kfly8/Test2-Mutation/commit/17de6d9de421f2a956b463760bd8d6f223cb6f3b) | AMD EPYC 9V45 96-Core Processor | 0.23 s / 0.23 s | 0.56 s / 0.27 s | 0.77 s / 0.56 s | 13 s / 5.46 s | 19 s / 9.43 s |
 | 2026-12-27 | [`e1f51f2`](https://github.com/kfly8/Test2-Mutation/commit/e1f51f23c9cafde41aad1755f6628199313c2dc9) | INTEL(R) XEON(R) PLATINUM 8573C | 0.27 s / 0.28 s | 0.69 s / 0.36 s | 0.97 s / 0.68 s | 16 s / 6.72 s | 23 s / 11 s |
 | 2026-12-27 | [`5745496`](https://github.com/kfly8/Test2-Mutation/commit/5745496db79de5a326eae923b02ff2c95fcefce8) | AMD EPYC 9V45 96-Core Processor | 0.22 s / 0.22 s | 0.49 s / 0.24 s | 0.69 s / 0.49 s | 11 s / 4.72 s | 16 s / 7.87 s |
 | 2026-12-27 | [`1d293fd`](https://github.com/kfly8/Test2-Mutation/commit/1d293fd18e9a4b9a0ec5298c584bf066cdced7db) | Intel(R) Xeon(R) 6975P-C | 0.22 s / 0.22 s | 0.52 s / 0.25 s | 0.75 s / 0.53 s | 12 s / 4.73 s | 18 s / 8.15 s |
