@@ -1,0 +1,5 @@
+# The complexity that a function may have, see https://github.com/moznion/cccc. CI fails when one has more.
+max-cognitive = 15
+
+[ext]
+c = ["c", "h", "xs"]

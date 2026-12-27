@@ -1,0 +1,28 @@
+# Measures the cognitive complexity of each function, and fails when one has more than cccc.toml allows
+name: complexity
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  complexity:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: moznion/cccc-action@1d5313811f8451953e46a268c61791a01e40b7df # v1.1.2
+        with:
+          version: v1.10.3
+          verify-attestation: true
+      # The ones to look at first, also when all are within the limit
+      - run: |
+          {
+            echo '```'
+            cccc --top-cognitive 10 --format table . || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: cccc --violations --format simple .
