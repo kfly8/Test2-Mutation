@@ -316,4 +316,11 @@ subtest 'several files' => sub {
     like $result->{broken}[0]{output}, qr/not ok 1 - always/, 'with their output';
 };
 
+subtest 'a caller with "perl -l"' => sub {
+    my @files = ('lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n", 't/my.t' => "use Test2::V0;\nuse My;\nok My::f(1);\ndone_testing;\n");
+    my $expected = statuses(mutate(@files));
+    local $\ = "\n";
+    is statuses(mutate(@files)), $expected, 'the same as without';
+};
+
 done_testing;
