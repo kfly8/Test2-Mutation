@@ -57,9 +57,11 @@ sub read_report ($path) {
     $result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} }[1] = -1 for keys %is_elsewhere;
     # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
     $result{differs} = $is_complete ? \%is_different : \%is_reached;
-    # A mutant that is reached and not tried would have done the same, unless something was in the way
+    # A mutant that is reached and not tried would have done the same, unless something was in the way, or the
+    # test only gets there in the process that records
     for my $id (keys $result{mutants}->%*) {
-        $result{status}{$id} = $tried{$id} // ($is_blocked{$id} ? 'not tried' : $is_reached{$id} ? 'survived' : $is_elsewhere{$id} ? 'not tried' : 'not reached');
+        my $is_missed = $is_blocked{$id} || $is_different{$id} || $is_elsewhere{$id} && !$is_reached{$id};
+        $result{status}{$id} = $tried{$id} // ($is_missed ? 'not tried' : $is_reached{$id} ? 'survived' : 'not reached');
     }
     return \%result;
 }

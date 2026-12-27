@@ -50,7 +50,7 @@ The steps:
   there, as in a mutant, and it gets a copy of the files of `Test2::IPC`.
 - A test may still notice. When it fails there, or does not end within 30 seconds, or a signal arrives at the parent that
   was meant for the child, the test starts again and is recorded without a second process.
-- It ends as the test does, with the destructors.
+- It ends as the test does, with the destructors. The processes that it leaves behind are killed.
 
 ## In a mutant
 

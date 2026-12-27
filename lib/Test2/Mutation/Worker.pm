@@ -148,26 +148,27 @@ sub _aim_all ($from, $addresses, $operators) {
 # ---- Around the first mutant ----
 
 # In the child, which goes on without mutations. It ends as the test does.
-sub _in_recorder {
+sub _in_recorder ($) {
     open my $out, '>>', $report or die "$report: $!";
     say $out "recorder\t$$";
     close $out;
     _copy_ipc();
 }
 
-# In the parent, once that has ended. Returns whether to go on, with mutants.
-sub _is_worth_it ($has_passed) {
-    my ($user, $system, $rest_user, $rest_system) = times;
-    my $rest    = $rest_user + $rest_system;
-    my $result  = $has_passed ? read_report($report) : {};
-    my $outcome = !$has_passed || $result->{error} ? 'failed' : $rest > $quick ? 'later' : 'tried';
+# In the parent, once that has ended. Returns whether to go on, with mutants. The seconds are the ones that the
+# rest of the test has taken, or less than 0 when it has failed.
+sub _is_worth_it ($rest) {
+    my $result  = $rest < 0 ? {} : read_report($report);
+    my $outcome = $rest < 0 || $result->{error} ? 'failed' : $rest > $quick ? 'later' : 'tried';
     open my $out, '>>', $report or die "$report: $!";
     say $out "outcome\t$outcome";
     close $out;
     $is_leaving = $outcome ne 'tried';
     return 0 if $is_leaving;
 
-    _limit_mutants($user + $system + $rest);
+    my $seconds = 0;
+    $seconds += $_ for times;
+    _limit_mutants($seconds);
     %seen = $result->{seen}->%* if !$is_exact;
     _expect($_, ($seen{ $places[$_] // '' } // [-1, -1])->@*) for 0 .. $#places;
     return 1;
@@ -175,7 +176,7 @@ sub _is_worth_it ($has_passed) {
 
 # ---- In a mutant ----
 
-sub _in_mutant {
+sub _in_mutant ($) {
     $mutant = $$;
     _silence();
     return if !$INC{'Test2/API.pm'};

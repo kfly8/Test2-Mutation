@@ -14,6 +14,7 @@
 #include "XSUB.h"
 
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 
@@ -252,13 +253,13 @@ static void hide_process(pTHX) {
 }
 
 /* Calls a function of Worker.pm between two ops */
-static bool call_worker(pTHX_ const char *name, bool argument) {
+static bool call_worker(pTHX_ const char *name, SV *argument) {
     bool result;
     OP *op = PL_op;
     dSP;
     ENTER; SAVETMPS;
     PUSHSTACKi(PERLSI_REQUIRE);
-    PUSHMARK(SP); mXPUSHs(boolSV(argument)); PUTBACK;
+    PUSHMARK(SP); XPUSHs(argument); PUTBACK;
     call_pv(name, G_SCALAR);
     SPAGAIN; result = SvTRUEx(POPs); PUTBACK;
     POPSTACK;
@@ -279,7 +280,7 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     setitimer(ITIMER_VIRTUAL, &limit, NULL); /* not the clock of alarm, which the tests may use */
 
     hide_process(aTHX);
-    call_worker(aTHX_ "Test2::Mutation::Worker::_in_mutant", TRUE);
+    call_worker(aTHX_ "Test2::Mutation::Worker::_in_mutant", &PL_sv_yes);
 
     if (what >= 0) op->op_type = what;
     op->op_ppaddr = pp_mutated;
@@ -358,6 +359,28 @@ typedef struct {
 
 static const int stops[] = { SIGINT, SIGTERM, SIGHUP };
 
+/* In the child, and in the parent once that has ended */
+static void put_back(const kept_t *kept, bool is_child) {
+    int fd, i;
+    if (!is_child) {
+        running = 0;
+        for (fd = 0; fd < KEPT_FDS; fd++) if (fd != kept->ends[0] && kept->places[fd] >= 0) lseek(fd, kept->places[fd], SEEK_SET);
+        close(kept->ends[0]);
+    }
+    sigaction(SIGCHLD, &kept->child, NULL);
+    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept->stops[i], NULL);
+    sigprocmask(SIG_SETMASK, &kept->mask, NULL);
+    setitimer(ITIMER_REAL, &kept->alarm, NULL);
+    if (stopped_by) {
+        const int signal = stopped_by;
+        stopped_by = 0;
+        raise(signal);
+        /* The test goes on, but whoever has sent it does not want more mutants */
+        is_stopping = TRUE;
+        report("error\tit went on after a signal to stop\n");
+    }
+}
+
 /* Returns what fork does */
 static pid_t start_child(pTHX_ kept_t *kept) {
     struct sigaction normal, stop;
@@ -389,31 +412,9 @@ static pid_t start_child(pTHX_ kept_t *kept) {
     child = fork();
     if (child == 0) setpgid(0, 0);
     else if (child > 0) { setpgid(child, child); running = child; } /* whoever is first */
-    else report("error\tfork: %s\n", strerror(errno));
     close(kept->ends[child == 0 ? 0 : 1]);
+    if (child < 0) { report("error\tfork: %s\n", strerror(errno)); put_back(kept, FALSE); }
     return child;
-}
-
-/* In the child, and in the parent once that has ended */
-static void put_back(const kept_t *kept, bool is_child) {
-    int fd, i;
-    if (!is_child) {
-        running = 0;
-        for (fd = 0; fd < KEPT_FDS; fd++) if (fd != kept->ends[0] && kept->places[fd] >= 0) lseek(fd, kept->places[fd], SEEK_SET);
-        close(kept->ends[0]);
-    }
-    sigaction(SIGCHLD, &kept->child, NULL);
-    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept->stops[i], NULL);
-    sigprocmask(SIG_SETMASK, &kept->mask, NULL);
-    setitimer(ITIMER_REAL, &kept->alarm, NULL);
-    if (stopped_by) {
-        const int signal = stopped_by;
-        stopped_by = 0;
-        raise(signal);
-        /* The test goes on, but whoever has sent it does not want more mutants */
-        is_stopping = TRUE;
-        report("error\tit went on after a signal to stop\n");
-    }
 }
 
 /* Returns TRUE in the child */
@@ -442,19 +443,23 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
     return FALSE;
 }
 
-/* Waits for the recorder. A signal that arrives meanwhile may be one that it waits for. */
-static bool has_passed(pTHX_ pid_t child, int pipe_end) {
+/* Waits for the recorder. A signal that arrives meanwhile may be one that it waits for. Returns the seconds of
+ * the CPU that it has used, or less than 0 when it has failed. */
+static NV seconds_of(pTHX_ pid_t child, int pipe_end) {
     struct pollfd wanted;
     struct timeval start;
+    struct rusage used;
     int status = 0;
     wanted.fd = pipe_end; wanted.events = POLLIN; wanted.revents = 0;
     gettimeofday(&start, NULL);
-    while (waitpid(child, &status, WNOHANG) != child) {
-        if (stopped_by || PL_sig_pending || elapsed_since(&start) >= RECORDER_LIMIT) { end_all(child); return FALSE; }
+    while (wait4(child, &status, WNOHANG, &used) != child) {
+        if (stopped_by || PL_sig_pending || elapsed_since(&start) >= RECORDER_LIMIT) { end_all(child); return -1; }
         if (wanted.revents) poll(NULL, 0, 1); /* closed: it is about to end */
         else poll(&wanted, 1, 50);
     }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    kill(-child, SIGKILL); /* what it has started, and did not wait for */
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return -1;
+    return used.ru_utime.tv_sec + used.ru_stime.tv_sec + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1e6;
 }
 
 /* So that perl starts only once for a test. Before the first mutant, a child goes on without mutations, up to the
@@ -463,7 +468,7 @@ static bool has_passed(pTHX_ pid_t child, int pipe_end) {
 static bool split(pTHX) {
     kept_t kept;
     pid_t child;
-    bool is_worth_it;
+    NV seconds;
     dSAVE_ERRNO;
 
     can_split = FALSE;
@@ -473,15 +478,18 @@ static bool split(pTHX) {
         put_back(&kept, TRUE);
         parent = getpid();
         hide_process(aTHX);
-        call_worker(aTHX_ "Test2::Mutation::Worker::_in_recorder", TRUE);
+        call_worker(aTHX_ "Test2::Mutation::Worker::_in_recorder", &PL_sv_yes);
         RESTORE_ERRNO;
         return TRUE;
     }
-    is_worth_it = has_passed(aTHX_ child, kept.ends[0]);
+    seconds = seconds_of(aTHX_ child, kept.ends[0]);
     put_back(&kept, FALSE);
     is_recording = FALSE;
-    is_worth_it = call_worker(aTHX_ "Test2::Mutation::Worker::_is_worth_it", is_worth_it);
-    if (!is_worth_it) { is_stopping = TRUE; PL_exit_flags |= PERL_EXIT_EXPECTED; my_exit(0); }
+    if (!call_worker(aTHX_ "Test2::Mutation::Worker::_is_worth_it", sv_2mortal(newSVnv(seconds)))) {
+        is_stopping = TRUE;
+        PL_exit_flags |= PERL_EXIT_EXPECTED;
+        my_exit(0);
+    }
     RESTORE_ERRNO;
     return FALSE;
 }

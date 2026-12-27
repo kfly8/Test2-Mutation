@@ -54,6 +54,10 @@ subtest 'where the first mutant starts' => sub {
         'lib/Other.pm' => "package Other; use v5.38;\nsub g (\$x) { return \$x * 2 }\nsub h (\$x) { return \$x - 2 }\n1;\n",
         't/my.t'       => "use v5.38; use Test2::V0; use My; My::f(1); subtest one => sub { require Other; is Other::g(1), 2; ok Other::h(1) }; subtest two => sub { ok 1 }; done_testing;\n",
     )], [1, '2:23 + -> - survived', '2:23 * -> / killed', '3:23 - -> + survived'], 'before another one is loaded';
+    is [run_files(
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\nsub g (\$n) { return \$n - 1 }\n1;\n",
+        't/my.t'    => "use Test2::V0; use My; my \$pid = \$\$; is My::f(1), 2; My::g(1) if \$\$ != \$pid; done_testing;\n",
+    )], [1, '2:23 + -> - killed', '3:23 - -> + not tried'], 'one that only the process that records could start';
     is [run_test(<<'PERL')], [1, '2:23 + -> - not tried'], 'never, while the test has a process';
 use My;
 use POSIX ();
@@ -82,6 +86,25 @@ done_testing;
 PERL
     opendir my $listing, $directory or die $!;
     is [grep { !/\A\./ } readdir $listing], [], 'none is left';
+};
+
+subtest 'a process that the test leaves behind' => sub {
+    my $directory = File::Temp->newdir;
+    local $ENV{MARKER} = "$directory/marker";
+    is [run_test(<<'PERL')], [1, '2:23 + -> - survived'], 'with one mutant';
+use My;
+use POSIX ();
+ok My::f(1) < 5;
+if (!(fork // die)) {
+    sleep 1;
+    open my $out, '>>', $ENV{MARKER} or die;
+    syswrite $out, '.';
+    POSIX::_exit(0);
+}
+done_testing;
+PERL
+    sleep 2;
+    is -s $ENV{MARKER}, 1, 'only the one of the test itself goes on';
 };
 
 subtest 'more than once' => sub {
