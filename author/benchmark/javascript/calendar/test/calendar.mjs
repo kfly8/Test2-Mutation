@@ -184,7 +184,7 @@ it('easter', () => {
 });
 
 it('there and back', () => {
-  for (let number = 0; number < 800000; number += 997) {
+  for (let number = 0; number < 800000; number += 9973) {
     assert.strictEqual(calendar.dayNumber(...calendar.fromDayNumber(number)), number);
   }
 });

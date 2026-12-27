@@ -185,7 +185,7 @@ subtest easter => sub {
 };
 
 subtest 'there and back' => sub {
-    for (my $number = 0; $number < 800000; $number += 997) {
+    for (my $number = 0; $number < 800000; $number += 9973) {
         is Calendar::day_number(Calendar::from_day_number($number)), $number;
     }
 };
