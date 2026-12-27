@@ -42,6 +42,18 @@ sub loops ($n) {
     return $sum;
 }
 
+sub prints ($x, $y) {
+    my $text = '';
+    open my $out, '>', \$text or die $!;
+    print $out $x ** 2, ' ';
+    print {$out} $x && $y && 1, ' ';
+    print STDERR $x ** 2, "\n";
+    push my @seen, reverse $x && $y && 2, 3;
+    push @seen, not $x && $y && 4;
+    close $out;
+    return "$text@seen";
+}
+
 sub reads ($text) {
     local $_ = 'nothing';
     open my $in, '<', \$text or die $!;

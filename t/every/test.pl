@@ -18,6 +18,7 @@ is Every::words(1, 1), 'x', 'words';
 is Every::defaults(0, 5), '5,0,0', 'defaults';
 is [map { Every::branches($_) } -1, 0, 50, 150], ['negative', 'zero', 'other', 'big'], 'branches';
 is Every::loops(3), 3 + 3 + 6, 'loops';
+is Every::prints(2, 0), '4 0 3 0 1', 'prints';
 is Every::reads('a line'), 'a line', 'reads';
 is Every::negated(1, 1), 0, 'negated';
 is Every::negated(0, 1), 7, 'negated';

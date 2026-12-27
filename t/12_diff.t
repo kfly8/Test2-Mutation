@@ -20,6 +20,13 @@ is diff_of('$x && $y && $z', '&&', '||', 1, 0, 1, 8), "-   \$x && \$y && \$z\n+ 
 is diff_of('$x // $y||$z', '||', '&&', 1, 0, 1, 8), "-   \$x // \$y||\$z\n+   (\$x // \$y)&&\$z\n", 'parentheses in front of it';
 is diff_of('f($x ** 2, 1)', '**', '*', 1, 2, 1, 9), "-   f(\$x ** 2, 1)\n+   f(\$x * 2, 1)\n", 'a power that needs none';
 is diff_of('f(-$x ** 2)', '**', '*', 1, 3, 1, 10), "-   f(-\$x ** 2)\n+   f(-(\$x * 2))\n", 'and one that does';
+for my $front ('print', 'main::f', 'not', "print # it\n ") {
+    my $line = () = $front =~ /\n/g;
+    like diff_of("$front \$x && \$y && \$z", '&&', '||', 1 + $line, length($front =~ s/.*\n//r) + 1, 1 + $line, length($front =~ s/.*\n//r) + 9), qr/ \+\(\$x \|\| \$y\) && \$z/, "+( after $front" =~ s/\n/\\n/r;
+}
+for my $front ('return', '$x eq', 'print $out', 'f(1),', '$x and') {
+    like diff_of("$front \$x && \$y && \$z", '&&', '||', 1, length($front) + 1, 1, length($front) + 9), qr/ \(\$x \|\| \$y\) && \$z/, "( after $front";
+}
 is diff_of('$x+-1', '+', '-'), "-   \$x+-1\n+   \$x- -1\n", 'two signs';
 is diff_of('f($x) ? 1 : 0', '?', 'not ?', 1, 0, 1, 5), "-   f(\$x) ? 1 : 0\n+   !(f(\$x)) ? 1 : 0\n", '? :';
 is diff_of('1 while $x or $y;', 'while', 'never while', 1, 8, 1, 16), "-   1 while \$x or \$y;\n+   1 while (\$x or \$y) and 0;\n", 'while';
@@ -27,7 +34,10 @@ is diff_of('while (<$in>) { 1 }', 'while', 'never while', 1, 7, 1, 12), "-   whi
 for my $condition ('<STDIN>', 'readline($in)', 'readline $in', 'each %$h', 'glob("*.c")', 'readdir(f(1))', 'glob "*"') {
     like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(defined\(\$_ = \Q$condition\E\) and 0\)/, "also to $condition";
 }
-for my $condition ('$x = <$in>', 'readline($in) ne ""', 'readline($a) || (1)', '<$in> && 1', 'readlines($in)', 'f(<$in>)') {
+for my $condition ('readline($in) ne ""', 'readline($a) || (1)', '<$in> && 1', 'each %{$h}', 'readline $h->{in}') {
+    unlike diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/^\+/m, "nobody knows for $condition";
+}
+for my $condition ('$x = <$in>', 'readlines($in)', 'f(<$in>)', 'globally') {
     like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(\(\Q$condition\E\) and 0\)/, "not to $condition";
 }
 like diff_of("while (readline(\n  \$in)) { 1 }", 'while', 'never while', 1, 7, 2, 6), qr/^\+   while \(defined\(\$_ = readline\(\n-     \$in\)\) \{ 1 \}\n\+     \$in\)\) and 0\)/m, 'on two lines';

@@ -120,14 +120,15 @@ sub _changes_of ($mutant, $lines) {
     my ($line, $column, $text, $replacement, $range) = $mutant->@{qw(line column text replacement range)};
     my $is_condition = $replacement =~ / /;
     return if $range ? !@$range : $is_condition;
-    my ($before, $after) = !$is_condition ? ('(', ')') : _around_condition($mutant, $lines);
-    my @around = $range ? ([$range->@[0, 1], 0, $before], [$range->@[2, 3], 0, $after]) : ();
-    return @around if $is_condition;
 
     # Not $x--1 for $x+-1
     my $space  = substr($lines->[$line - 1], $column + length $text, 1) eq substr($replacement, -1) ? ' ' : '';
     my $change = [$line, $column, length $text, "$replacement$space"];
     return $change if !$range || $text eq '**' && _is_alone($range, $lines);
+
+    my ($before, $after) = $is_condition ? _around_condition($mutant, $lines) : (_is_after_name($range, $lines) ? '+(' : '(', ')');
+    my @around = defined $before ? ([$range->@[0, 1], 0, $before], [$range->@[2, 3], 0, $after]) : ();
+    return @around if $is_condition;
     my $is_in_front = ($range->[2] <=> $line || $range->[3] <=> $column) <= 0;
     return $is_in_front ? (@around, $change) : ($around[0], $change, $around[1]);
 }
@@ -135,14 +136,25 @@ sub _changes_of ($mutant, $lines) {
 sub _around_condition ($mutant, $lines) {
     return ('!(', ')') if $mutant->{replacement} !~ /\Anever/;
     return ('(', ') or 1') if $mutant->{text} eq 'until';
-    # Perl adds this to while (<$in>), but only when there is nothing else
+    # Perl adds "defined($_ =" to while (<$in>), but only when there is nothing else. Returns nothing when this is not sure.
+    state $reads    = qr/readline|readdir|glob|each/;
     state $argument = qr/(\((?:[^()]++|(?1))*\))|[\$\@%]*[\w:]+|"[^"]*"|'[^']*'/;
     my ($line, $column, $end_line, $end_column) = $mutant->{range}->@*;
     my @condition = $lines->@[$line - 1 .. $end_line - 1];
     substr($condition[-1], $end_column) = '';
     substr($condition[0], 0, $column) = '';
-    my $is_read = join('', @condition) =~ /\A(?:<[^<>]*>|(?:readline|readdir|glob|each)\s*(?:$argument)?)\z/;
-    return ($is_read ? 'defined($_ = ' : '(', ') and 0');
+    my $condition = join '', @condition;
+    return ('(', ') and 0')            if $condition !~ /\A(?:<|$reads\b|CORE::)/;
+    return ('defined($_ = ', ') and 0') if $condition =~ /\A(?:<[^<>]*>|$reads\b\s*(?:$argument)?)\z/;
+    return;
+}
+
+# Whether a "(" would start the arguments of a function: print ($x * 2), "\n"
+sub _is_after_name ($range, $lines) {
+    my ($line, $column) = @$range;
+    state $others = qr/(?:return|and|or|xor|if|unless|elsif|while|until|x|cmp|eq|ne|lt|gt|le|ge|isa)\b/;
+    my $front = join '', $lines->@[($line > 9 ? $line - 9 : 0) .. $line - 2], substr $lines->[$line - 1], 0, $column;
+    return $front =~ /(?<![\$\@%&\w:>])(?!$others)[A-Za-z_][\w:]*(?:\s|#.*\n)*\z/;
 }
 
 # Whether nothing next to it could take a part of it
