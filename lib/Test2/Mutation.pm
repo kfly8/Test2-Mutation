@@ -78,6 +78,7 @@ sub _name_of ($self, $path) {
 # Returns { mutants => [{ path, line, column, text, replacement, status, test }], broken => [{ test, reason, output }], unused => [path] }
 sub run ($self) {
     return { mutants => [], broken => [], unused => [] } if !$self->{files}->@*;
+    local ($,, $\, $/) = (undef, undef, "\n");    # for all the files in between, also with perl -l
     my $directory = File::Temp->newdir;
     my %name_of   = map { $_ => $self->_name_of($_) } $self->{files}->@*;
     my @files     = map { ['file', $name_of{$_}, $_] } sort keys %name_of;

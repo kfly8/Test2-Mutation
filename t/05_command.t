@@ -69,64 +69,77 @@ subtest '--in-diff' => sub {
     is [command('eg/price', '--in-diff', 'none.diff')], ['', "test2-mutation: none.diff: No such file or directory\n", 2], 'no such file';
 };
 
+my sub write_file ($path, $content) { open my $out, '>', $path or die "$path: $!"; print $out $content; close $out or die $! }
+
+my sub wait_until ($seconds, $is_done) { for (1 .. 20 * $seconds) { return 1 if $is_done->(); select undef, undef, undef, 0.05 } return 0 }
+
+# A distribution with these tests, which sleep when the condition is true, and first write their process and its parent
+my sub waiting_project ($is_waiting, $before, @tests) {
+    my $project = File::Temp->newdir;
+    mkdir "$project/$_" or die $! for qw(lib t tmp);
+    write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
+    write_file("$project/t/$_.t", <<~PERL) for @tests;
+        use Test2::V0;
+        use My;
+        $before
+        if ($is_waiting) {
+            open my \$out, '>', "new-\$\$" or die;
+            print \$out join ' ', \$\$, getppid;
+            close \$out;
+            rename "new-\$\$", 'processes-$_';
+            sleep 30;
+        }
+        ok 1;
+        done_testing;
+        PERL
+    return $project;
+}
+
+# Returns its process
+my sub start_command ($project, $signal, @options) {
+    my $pid = fork // die $!;
+    return $pid if $pid;
+    chdir $project or die $!;
+    $ENV{PERL5LIB} = join ':', @inc;
+    $ENV{TMPDIR}   = "$project/tmp";
+    $SIG{$signal}  = 'DEFAULT';
+    open STDOUT, '>', "$project/output" or die $!;
+    open STDERR, '>&', \*STDOUT or die $!;
+    exec $^X, $script, @options;
+}
+
+my sub check_signal ($signal, $when, $is_waiting, $before = '', @options) {
+    my @tests   = @options ? qw(my your) : 'my';
+    my $project = waiting_project($is_waiting, $before, @tests);
+    my $pid     = start_command($project, $signal, @options);
+    wait_until(20, sub { !grep { !-e "$project/processes-$_" } @tests }) or diag read_file("$project/output");
+    kill $signal => $pid;
+    # The test would take 30 seconds, and a mutant 5
+    my $status;
+    wait_until(4.5, sub { waitpid($pid, POSIX::WNOHANG) && defined($status = $?) }) or kill KILL => $pid;
+    is $status && $status & 127, { INT => 2, TERM => 15, HUP => 1 }->{$signal}, "SIG$signal $when: it ends by the signal";
+
+    my @processes = grep { $_ != $$ } map { split / /, read_file("$project/processes-$_") } @tests;
+    ok wait_until(0.5, sub { !kill 0 => @processes }), 'and so does each test' or kill KILL => @processes;
+    is [glob "$project/tmp/*"], [], 'no file is left';
+}
+
 # A signal of the terminal gets to all the processes, but one of "kill" only to the command
 subtest 'when it is told to stop' => sub {
-    my sub write_file ($path, $content) { open my $out, '>', $path or die "$path: $!"; print $out $content; close $out or die $! }
-
-    my sub wait_until ($seconds, $is_done) { for (1 .. 20 * $seconds) { return 1 if $is_done->(); select undef, undef, undef, 0.05 } return 0 }
-
     my %when = (
-        'without a mutation'              => ['1'],
-        'in a mutant'                     => ['!My::f(1)'],
+        'without a mutation' => ['1'],
+        'in a mutant'        => ['!My::f(1)'],
+        'in two tests'       => ['!My::f(1)', '', '-j2'],
+    );
+    for my $when (sort keys %when) {
+        check_signal($_, $when, $when{$when}->@*) for qw(INT TERM HUP);
+    }
+    my %ignoring = (
         'without a mutation, and ignored' => ['1', q($SIG{TERM} = 'IGNORE';)],
         'in a mutant, and ignored'        => ['!My::f(1)', q($SIG{TERM} = 'IGNORE';)],
         'in a mutant, and blocked'        => ['!My::f(1)', q(use POSIX (); POSIX::sigprocmask(POSIX::SIG_BLOCK, POSIX::SigSet->new(POSIX::SIGTERM));)],
-        'in two tests'                    => ['!My::f(1)', undef, '-j2'],
     );
-    for my $when (sort keys %when) {
-        my ($is_waiting, $before, @options) = $when{$when}->@*;
-        my @tests = @options ? qw(my your) : 'my';
-        for my $signal ($before ? 'TERM' : qw(INT TERM HUP)) {
-            my $project = File::Temp->newdir;
-            mkdir "$project/$_" or die $! for qw(lib t tmp);
-            write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
-            write_file("$project/t/$_.t", <<~PERL) for @tests;
-                use Test2::V0;
-                use My;
-                @{[$before // '']}
-                if ($is_waiting) {
-                    open my \$out, '>', "new-\$\$" or die;
-                    print \$out join ' ', \$\$, getppid;
-                    close \$out;
-                    rename "new-\$\$", 'processes-$_';
-                    sleep 30;
-                }
-                ok 1;
-                done_testing;
-                PERL
-
-            my $pid = fork // die $!;
-            if (!$pid) {
-                chdir $project or die $!;
-                $ENV{PERL5LIB} = join ':', @inc;
-                $ENV{TMPDIR}   = "$project/tmp";
-                $SIG{$signal}  = 'DEFAULT';
-                open STDOUT, '>', "$project/output" or die $!;
-                open STDERR, '>&', \*STDOUT or die $!;
-                exec $^X, $script, @options;
-            }
-            wait_until(20, sub { !grep { !-e "$project/processes-$_" } @tests }) or diag read_file("$project/output");
-            kill $signal => $pid;
-            # The test would take 30 seconds, and a mutant 5
-            my $status;
-            wait_until(4.5, sub { waitpid($pid, POSIX::WNOHANG) && defined($status = $?) }) or kill KILL => $pid;
-            is $status && $status & 127, { INT => 2, TERM => 15, HUP => 1 }->{$signal}, "SIG$signal $when: it ends by the signal";
-
-            my @processes = grep { $_ != $$ } map { split / /, read_file("$project/processes-$_") } @tests;
-            ok wait_until(0.5, sub { !kill 0 => @processes }), 'and so does each test' or kill KILL => @processes;
-            is [glob "$project/tmp/*"], [], 'no file is left';
-        }
-    }
+    check_signal('TERM', $_, $ignoring{$_}->@*) for sort keys %ignoring;
 };
 
 done_testing;
