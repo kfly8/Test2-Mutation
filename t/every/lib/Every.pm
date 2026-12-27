@@ -19,6 +19,7 @@ sub chains ($x, $y, $z) {
         $y # two
         && $z and push @seen, 'lines';
     push @seen, 'signs' if $x+-1;
+    "$x$y" or push @seen, "no $x$y";
     return join ',', @seen;
 }
 sub words ($x, $y) { my @seen; $x and push @seen, 'x'; $y or push @seen, 'not y'; return "@seen" }
@@ -39,6 +40,13 @@ sub loops ($n) {
     until ($i == 0) { $sum += 1; $i-- }
     for (my $j = 0; $j < $n; $j++) { $sum += 2 }
     return $sum;
+}
+
+sub reads ($text) {
+    local $_ = 'nothing';
+    open my $in, '<', \$text or die $!;
+    while (<$in>) { last }
+    return $_;
 }
 
 sub negated ($x, $y) { my $n = 0; $n = 1 if !$x && $y; $n += 2 if !$x || !$y; $n += 4 unless $x && $y; return $n }

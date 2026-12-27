@@ -11,7 +11,7 @@ use Test2::V0;
 
 use lib 't/lib';
 use Project qw(mutate);
-use Test2::Mutation::Mutators qw(changes_of mutations_of);
+use Test2::Mutation::Mutators qw(changed_lines mutations_of);
 
 my %looseness = ('*' => 1, '+' => 2, '-' => 2, '<' => 3, '>=' => 3, '==' => 4, '&&' => 5, '||' => 6, '//' => 6);
 my @operators = sort keys %looseness;
@@ -79,12 +79,7 @@ my $result = mutate('lib/Random.pm' => "${module}1;\n", 't/random.t' => "${test}
 is $result->{broken}, [], 'the expressions give the same with all the parentheses' or diag map { $_->{output} } $result->{broken}->@*;
 my %status = map { ("$_->{line}:$_->{column} $_->{replacement}" => $_->{status}) } $result->{mutants}->@*;
 
-my %changes = map { ("$_->{line}:$_->{column} $_->{replacement}" => [changes_of($_, ["package Random;\n", @lines])]) } $result->{mutants}->@*;
-
-sub source_with ($source, @changes) {
-    substr($source, $_->[1], $_->[2]) = $_->[3] for reverse @changes;
-    return $source =~ s/\Asub f[0-9]+/sub/r;
-}
+my %shown = map { ("$_->{line}:$_->{column} $_->{replacement}" => changed_lines($_, ['', @lines])->{ $_->{line} }) } $result->{mutants}->@*;
 
 my %count;
 for my $index (0 .. $#trees) {
@@ -98,7 +93,7 @@ for my $index (0 .. $#trees) {
                 local $node->{operator} = $replacement;
                 (join(' ', results_of($tree, @inputs)), results_of($tree, $checked[$index]->@*));
             };
-            my $shown = source_with($lines[$index], $changes{ $index + 2 . ":$node->{column} $replacement" }->@*);
+            my $shown = $shown{ $index + 2 . ":$node->{column} $replacement" } =~ s/\Asub f[0-9]+/sub/r;
             is join(' ', results_of_source($shown, @inputs)), $everything, "$text -> $replacement as it is shown" or diag "$lines[$index]\n$shown";
             my $expected = "@changed" eq "@expected" ? 'survived' : 'killed';
             my $status = delete $status{ $index + 2 . ":$node->{column} $replacement" } // 'missing';

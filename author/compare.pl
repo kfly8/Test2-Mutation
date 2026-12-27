@@ -1,13 +1,11 @@
 #!/usr/bin/env perl
 # compare.pl <directory of a distribution> [part parts]: writes each mutant to a copy of it all,
 # runs the tests there, and lists the ones for which Test2::Mutation says something else.
-#
-# Only the text of the operator changes, so "$x || $y && $z" may become another expression than the
-# mutant: look at these before blaming anything.
 use v5.38;
 use Cwd qw(abs_path);
 use File::Temp ();
 use Test2::Mutation;
+use Test2::Mutation::Mutators qw(changed_lines);
 
 my ($directory, $part, $parts) = (@ARGV, 0, 1);
 chdir $directory or die "$directory: $!";
@@ -26,13 +24,12 @@ chdir "$copy/all" or die $!;
 
 for my $mutant ($result->{mutants}->@*) {
     next if $number++ % $parts != $part;
-    my ($path, $text, $replacement, $status) = $mutant->@{qw(path text replacement status)};
-    if ($replacement =~ / /) { $count{'not compared'}++; next }
-
+    my ($path, $status) = $mutant->@{qw(path status)};
     my $source = read_file($path);
     my @lines  = split /^/, $source;
-    substr($lines[$mutant->{line} - 1], $mutant->{column}, length $text) = $replacement;
-    write_file($path, join '', @lines);
+    my $new    = changed_lines($mutant, \@lines);
+    if (!%$new) { $count{'not compared'}++; next }
+    write_file($path, join '', map { $new->{$_} // $lines[$_ - 1] } 1 .. @lines);
 
     my $expected = 'survived';
     for my $test (grep { !$is_broken{$_} } $project->{tests}->@*) {
@@ -51,7 +48,7 @@ for my $mutant ($result->{mutants}->@*) {
     write_file($path, $source);
     $status = 'survived' if $status eq 'not reached';
     if ($status eq $expected) { $count{same}++ }
-    else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, [split /^/, $source]) }
+    else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, \@lines) }
 }
 say join ', ', map { "$count{$_} $_" } sort keys %count;
 chdir '/'; # so that the copy can be removed

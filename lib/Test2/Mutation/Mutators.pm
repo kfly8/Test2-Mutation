@@ -2,7 +2,7 @@ package Test2::Mutation::Mutators;
 use v5.38;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(mutations_of range_of changes_of describe);
+our @EXPORT_OK = qw(mutations_of range_of changed_lines describe);
 
 # What is written in the source => what could be written instead, and the op that does it
 my %comparisons = (
@@ -82,14 +82,17 @@ sub range_of ($operator, $parent, @operands) {
     return _places($operator->{expression}) if $text eq '**';
     if (my $is_kept_at = $is_kept_at{$text}) {
         # The first one of $x && $y && $z becomes ($x || $y) && $z, and the one of $x // $y && $z becomes $x // ($y || $z)
-        my $side = $parent && $is_kept_at->{ $parent->{text} // $text } // return;
+        my $side = $parent && $is_kept_at->{ _text_of($parent) // $text } // return;
         return _range_at($side, $operator, $parent);
     }
     # The second one of $x || $y || $z becomes ($x || $y) && $z
     my $is_loose = $is_loose{$text} // return;
-    my ($range)  = map { _range_at('start', $_, $operator) // () } grep { $is_loose->{ $_->{text} // $text } } @operands;
+    my ($range)  = map { _range_at('start', $_, $operator) // () } grep { $is_loose->{ _text_of($_) // $text } } @operands;
     return $range;
 }
+
+# Nothing when the place is not known, and it may be one of those that matter here
+sub _text_of ($operator) { return $operator->{text} // ($operator->{op} =~ /\A(?:and|or|dor|xor)\z/ ? undef : '') }
 
 # Where the inner operator is, if both start or end at the same place. Then it has no parentheses of its own.
 sub _range_at ($side, $inner, $outer) {
@@ -101,13 +104,23 @@ sub _range_at ($side, $inner, $outer) {
 
 sub _places ($range) { return [$range ? $range->@{qw(line column end_line end_column)} : ()] }
 
-# What to write instead: the changes of the source, each as [line, column, length, text]. Returns nothing when
-# this is not known.
-sub changes_of ($mutant, $lines) {
+# What to write instead: the lines that change, by their number. There are none when this is not known.
+sub changed_lines ($mutant, $lines) {
+    my %new;
+    # From the last one, as the columns are the ones of the source
+    for my $change (reverse _changes_of($mutant, $lines)) {
+        my ($line, $column, $length, $text) = @$change;
+        substr($new{$line} //= $lines->[$line - 1], $column, $length) = $text;
+    }
+    return \%new;
+}
+
+# The changes in their order, each as [line, column, length, text]
+sub _changes_of ($mutant, $lines) {
     my ($line, $column, $text, $replacement, $range) = $mutant->@{qw(line column text replacement range)};
     my $is_condition = $replacement =~ / /;
     return if $range ? !@$range : $is_condition;
-    my ($before, $after) = !$is_condition ? ('(', ')') : _around_condition($text, $replacement);
+    my ($before, $after) = !$is_condition ? ('(', ')') : _around_condition($mutant, $lines);
     my @around = $range ? ([$range->@[0, 1], 0, $before], [$range->@[2, 3], 0, $after]) : ();
     return @around if $is_condition;
 
@@ -119,9 +132,14 @@ sub changes_of ($mutant, $lines) {
     return $is_in_front ? (@around, $change) : ($around[0], $change, $around[1]);
 }
 
-sub _around_condition ($text, $replacement) {
-    return ('!(', ')') if $replacement !~ /\Anever/;
-    return ('(', $text eq 'until' ? ') or 1' : ') and 0');
+sub _around_condition ($mutant, $lines) {
+    return ('!(', ')') if $mutant->{replacement} !~ /\Anever/;
+    return ('(', ') or 1') if $mutant->{text} eq 'until';
+    # Perl adds this to while (<$in>), but only when there is nothing else
+    my ($line, $column, $end_line, $end_column) = $mutant->{range}->@*;
+    my $condition = $line == $end_line ? substr $lines->[$line - 1], $column, $end_column - $column : '';
+    my $is_read   = $condition =~ /\A(?:<[^<>]*>|(?:readline|readdir|glob|each)\b[^&|?=]*)\z/;
+    return ($is_read ? 'defined($_ = ' : '(', ') and 0');
 }
 
 # Whether nothing next to it could take a part of it

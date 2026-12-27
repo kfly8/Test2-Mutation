@@ -12,7 +12,7 @@ use Cwd qw(getcwd);
 use File::Temp ();
 use POSIX qw(SIGVTALRM);
 use Test2::Mutation;
-use Test2::Mutation::Mutators qw(changes_of);
+use Test2::Mutation::Mutators qw(changed_lines);
 use Time::HiRes qw(ITIMER_VIRTUAL setitimer);
 
 chdir 't/every' or die $!;
@@ -26,14 +26,9 @@ my @source = do { open my $in, '<', 'lib/Every.pm' or die $!; <$in> };
 
 # The lines after "+" have to be all there is to a mutant
 my sub changed ($mutant) {
-    my @lines   = @source;
-    my @changes = changes_of($mutant, \@source);
-    ok scalar(@changes), "$mutant->{line}:$mutant->{column} can be shown";
-    for my $change (reverse @changes) {
-        my ($line, $from, $length, $text) = @$change;
-        substr($lines[$line - 1], $from, $length) = $text;
-    }
-    return join '', @lines;
+    my $new = changed_lines($mutant, \@source);
+    ok scalar(%$new), "$mutant->{line}:$mutant->{column} can be shown";
+    return join '', map { $new->{$_} // $source[$_ - 1] } 1 .. @source;
 }
 
 my %count;

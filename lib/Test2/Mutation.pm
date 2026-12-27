@@ -7,7 +7,7 @@ use File::Temp ();
 use List::Util qw(min);
 use Test2::Mutation::Diff qw(read_diff);
 use Test2::Mutation::Marks;
-use Test2::Mutation::Mutators qw(changes_of describe);
+use Test2::Mutation::Mutators qw(changed_lines describe);
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
 
@@ -236,20 +236,15 @@ sub _read_file ($path) {
 # As a diff, with all the lines of the file
 sub format_mutant ($class, $mutant, $lines) {
     my $title = sprintf '%s:%d:%d: %s', $mutant->@{qw(path line column status)};
-    my @changes = changes_of($mutant, $lines);
-    if (!@changes) {
+    my $new   = changed_lines($mutant, $lines);
+    if (!%$new) {
         my $source = $lines->[$mutant->{line} - 1] =~ s/\R\z//r;
         my $marker = (substr($source, 0, $mutant->{column}) =~ s/[^\t]/ /gr) . '^' x length $mutant->{text};
         return join "\n", "$title: " . describe($mutant), "    $source", "    $marker", '';
     }
-    my %new;
-    # From the last one, as the columns are the ones of the source
-    for my $change (reverse @changes) {
-        my ($line, $column, $length, $text) = @$change;
-        substr($new{$line} //= $lines->[$line - 1] =~ s/\R\z//r, $column, $length) = $text;
-    }
-    my ($first, $last) = (sort { $a <=> $b } keys %new)[0, -1];
-    return join "\n", $title, map({ my $old = $lines->[$_ - 1] =~ s/\R\z//r; defined $new{$_} ? ("-   $old", "+   $new{$_}") : "    $old" } $first .. $last), '';
+    my ($first, $last) = (sort { $a <=> $b } keys %$new)[0, -1];
+    my @diff = map { my $old = $lines->[$_ - 1]; $new->{$_} ? ("-   $old", "+   $new->{$_}") : "    $old" } $first .. $last;
+    return join "\n", $title, map({ s/\R\z//r } @diff), '';
 }
 
 sub format_summary ($class, $mutants) {
