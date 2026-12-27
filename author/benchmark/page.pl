@@ -27,15 +27,21 @@ my $tools = join '', map {
 } sort { $a->{seconds}{1} / $a->{mutants} <=> $b->{seconds}{1} / $b->{mutants} } $newest->{tools}->@*;
 my $distributions = join '', map { row($_->{name}, columns($_)) } $newest->{distributions}->@*;
 
-# The same distributions with Devel::Mutator
-my %own       = map { $_->{name} => $_ } $newest->{distributions}->@*;
+# The same distributions with the tools that write each change to the file
+sub tool_row ($name, $measured) {
+    my $waiting = $measured->{waiting} // 0;
+    return row($name, "$measured->{tool} $measured->{version}", "$measured->{noticed} of $measured->{mutants}",
+        seconds($measured->{seconds}{1} - $waiting), $waiting ? seconds($waiting) : '-');
+}
+my %rewritten;
+for my $measured (($newest->{rewritten} // [])->@*) {
+    my ($tool, $distribution) = split /, /, $measured->{name};
+    push $rewritten{$distribution}->@*, { %$measured, tool => $tool };
+}
 my $rewritten = join '', map {
-    my $own = $own{ $_->{name} =~ s/^Devel::Mutator, //r };
-    !$own ? () : row($own->{name}, seconds($own->{tests}), seconds($own->{seconds}{1}), $own->{mutants}, seconds($_->{seconds}{1} - $_->{waiting}), $_->{mutants}, $_->{waiting} ? seconds($_->{waiting}) : '-');
-} ($newest->{rewritten} // [])->@*;
-
-my ($own_version)       = map { $_->{version} } $newest->{distributions}->@*;
-my ($rewritten_version) = (map({ $_->{version} } ($newest->{rewritten} // [])->@*), '');
+    my $name = $_->{name};
+    !$rewritten{$name} ? () : (tool_row($name, { %$_, tool => 'Test2::Mutation' }), map { tool_row('', $_) } $rewritten{$name}->@*);
+} $newest->{distributions}->@*;
 
 # The same library in two languages
 my @same_logic = ($newest->{same_logic} // [])->@*;
@@ -61,8 +67,9 @@ $same_rows
 Test2::Mutation and StrykerJS change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments.
 Test2::Mutation also changes the conditions of `if`, `?:` and loops. StrykerJS has more kinds of changes, which are turned off here.
 
-[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) runs all tests again for each mutant, one after the other. It has fewer changes for an operator, so there are fewer
-mutants. When one never ends, it waits for 10 seconds. "Waiting" is the sum of these, and not a part of its time above.
+[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) and [App::Test::Generator](https://metacpan.org/pod/App::Test::Generator) run all tests again for each mutant, one after the other. They have other kinds of
+changes, and fewer mutants. When one never ends, they wait for 10 seconds, as set here. "Waiting" is the sum of these, and not a part of
+the time above.
 
 MARKDOWN
 
@@ -95,15 +102,14 @@ on $newest->{date}, on a machine with this processor: $newest->{processor}.
 With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 @{[ head('Distribution', '>Noticed', '>Tests alone', '>`-j 1`', ">`-j $jobs`") ]}$distributions
-$same_logic## With Devel::Mutator
+$same_logic## With other tools for Perl
 
-[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) writes each change to the file, and runs all tests again. So it takes about as long as the tests for each mutant.
+[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) and [App::Test::Generator](https://metacpan.org/pod/App::Test::Generator) write each change to the file, and run all tests again. So each mutant takes at least as long as the tests.
 Test2::Mutation starts the tests once, and forks where a change first makes a difference. Only the rest of the test runs again.
 
-@{[ head('Distribution', '>Tests alone', ">Test2::Mutation $own_version", '>Mutants', ">Devel::Mutator $rewritten_version", '>Mutants', '>Waiting') ]}$rewritten
-Both do one mutant after the other here. They do not change the same things: Devel::Mutator also changes the code outside of
-subs, and has fewer changes for an operator. "Waiting" is for mutants that never end, 10 seconds for each. It is not a part of the
-time of Devel::Mutator in this table.
+@{[ head('Distribution', 'Tool', '>Noticed', '>Time', '>Waiting') ]}$rewritten
+All do one mutant after the other here. They do not change the same things, so the numbers of mutants tell nothing about how good
+a tool is. "Waiting" is for mutants that never end, 10 seconds for each, and not a part of the time in this table.
 
 ## Tools of other languages
 

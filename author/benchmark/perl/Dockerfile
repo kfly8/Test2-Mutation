@@ -1,6 +1,6 @@
 # From the top directory: docker build -f author/benchmark/perl/Dockerfile .
 FROM perl:5.42@sha256:6813c28f98c148359403dfde8c5afbb91ffeb39b761832352377fb477bdfc270
-RUN cpanm --notest --quiet Devel::Mutator@0.03 && rm -rf ~/.cpanm
+RUN cpanm --notest --quiet Devel::Mutator@0.03 App::Test::Generator@0.57 && rm -rf ~/.cpanm
 
 # Well-known distributions, always the same version of each
 WORKDIR /modules

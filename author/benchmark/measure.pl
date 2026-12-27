@@ -42,6 +42,19 @@ my $devel_mutator = {
     },
 };
 
+my $test_generator = {
+    name     => 'App::Test::Generator',
+    language => 'Perl',
+    image    => 'perl',
+    version  => q{perl -MApp::Test::Generator -e 'print App::Test::Generator->VERSION'},
+    command  => sub ($jobs) { $jobs == 1 ? 'test-generator-mutate --lib lib --tests t --timeout 10' : undef },
+    count    => sub ($output) {
+        my %count = $output =~ /^(Total|Killed|Timed out): (\d+)$/mg;
+        return if !defined $count{Total} || !defined $count{Killed};
+        return { mutants => 0 + $count{Total}, noticed => 0 + $count{Killed}, waiting => 10 * ($count{'Timed out'} // 0) };
+    },
+};
+
 my $stryker_js = {
     name     => 'StrykerJS',
     language => 'JavaScript',
@@ -60,7 +73,8 @@ my $stryker_js = {
 # end, and most tools then wait for some seconds, which would be nearly all of their time here.
 my @tools = (
     { %$test2_mutation, language => 'Perl', directory => '/calc', tests => 'perl -Ilib t/calc.t' },
-    { %$devel_mutator, directory => '/calc', tests => 'perl -Ilib t/calc.t' },
+    { %$devel_mutator,  directory => '/calc', tests => 'perl -Ilib t/calc.t' },
+    { %$test_generator, directory => '/calc', tests => 'perl -Ilib t/calc.t' },
     { %$stryker_js, directory => '/calc' },
     {
         name      => 'mutmut',
@@ -117,14 +131,17 @@ my @distributions = map { {
 } } qw(Try-Tiny-0.32 HTTP-Date-6.08 URI-5.40 Moo-2.005005);
 
 # Of another architecture, which takes too long for the big ones
-my @rewritten = map { { %$devel_mutator, name => "Devel::Mutator, $_", directory => "/modules/$_", tests => 'prove -lr t' } } qw(Try-Tiny-0.32 HTTP-Date-6.08);
+my @rewritten = map {
+    my $distribution = $_;
+    map { { %$_, name => "$_->{name}, $distribution", directory => "/modules/$distribution", tests => 'prove -lr t' } } $devel_mutator, $test_generator;
+} qw(Try-Tiny-0.32 HTTP-Date-6.08);
 
 # A library that is written in the same way in both languages, with the same tests, loops included. StrykerJS leaves out
 # the kinds of changes that Test2::Mutation does not have, so that both change the same operators.
 my @same_logic = (
     { %$test2_mutation, name => 'Test2::Mutation, calendar', language => 'Perl', directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
     { %$stryker_js,     name => 'StrykerJS, calendar',       directory => '/calc/calendar' },
-    { %$devel_mutator,  name => 'Devel::Mutator, calendar',  directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
+    map { { %$_, name => "$_->{name}, calendar", directory => '/calendar', tests => 'perl -Ilib t/calendar.t' } } $devel_mutator, $test_generator,
 );
 
 sub image ($name) { return "test2-mutation-benchmark-$name" }
