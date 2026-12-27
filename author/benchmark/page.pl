@@ -34,6 +34,9 @@ my $rewritten = join '', map {
     !$own ? () : row($own->{name}, seconds($own->{tests}), seconds($own->{seconds}{1}), $own->{mutants}, seconds($_->{seconds}{1} - $_->{waiting}), $_->{mutants}, $_->{waiting} ? seconds($_->{waiting}) : '-');
 } ($newest->{rewritten} // [])->@*;
 
+my ($own_version)       = map { $_->{version} } $newest->{distributions}->@*;
+my ($rewritten_version) = map({ $_->{version} } ($newest->{rewritten} // [])->@*), '';
+
 # How it has changed: the same for each of the earlier results, as far as it was measured then
 my @own     = ('Test2::Mutation', map { $_->{name} } $newest->{distributions}->@*);
 my @earlier = reverse @results;
@@ -68,7 +71,7 @@ With their own tests. "Tests alone" is one run of `prove -lr t`.
 [Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) writes each change to the file, and runs all tests again. So it takes about as long as the tests for each mutant.
 Test2::Mutation starts the tests once, and forks where a change first makes a difference. Only the rest of the test runs again.
 
-@{[ head('Distribution', '>Tests alone', '>Test2::Mutation', '>Mutants', '>Devel::Mutator', '>Mutants', '>Waiting') ]}$rewritten
+@{[ head('Distribution', '>Tests alone', ">Test2::Mutation $own_version", '>Mutants', ">Devel::Mutator $rewritten_version", '>Mutants', '>Waiting') ]}$rewritten
 Both do one mutant after the other here. They do not change the same things: Devel::Mutator also changes the code outside of
 subs, and has fewer changes for an operator. "Waiting" is for mutants that never end, 10 seconds for each. It is not a part of the
 time of Devel::Mutator in this table.
