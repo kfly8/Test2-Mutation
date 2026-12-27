@@ -110,8 +110,8 @@ last subtest that reaches it. The parent waits, and goes on without the change.
 
 - A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
 rest of the test. When this makes the test itself fail, the test is reported and not used. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
-- With `-j` several test files run at the same time, also with their mutants. When they use the same file or port,
-a mutant may look like one that a test has noticed.
+- With `-j` several tests run at the same time, also with their mutants, and a slow one even several times. When
+they use the same file or port, a mutant may look like one that a test has noticed.
 - The tests have to use [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or anything else made with [Test2::API](https://metacpan.org/pod/Test2%3A%3AAPI).
 - What a subtest leaves behind, such as a changed global variable, may make a later subtest fail that
 does not run the changed code itself. This is only noticed with `exact`, which lets each mutant run to the end of the

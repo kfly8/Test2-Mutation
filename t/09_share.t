@@ -17,9 +17,9 @@ my sub mutate_with ($jobs, @files) { %starts = (); return mutate(@files, { jobs 
 
 # Enough for the test to be a slow one
 my $busy   = 'my $end = 0.12 + (times)[0]; while ((times)[0] < $end) { 1 for 1 .. 10000 }';
-my $module = "package My; use v5.38;\n" . join('', map { "sub f$_ (\$n) { return \$n + $_ }\n" } 1 .. 24) . "1;\n";
-my $calls  = 'my @got = map { My->can("f$_")->(1) } 1 .. 24; is [@got[0 .. 15]], [2 .. 17];';
-my @expected = map { my $line = $_ + 1; "$line:" . ($_ < 10 ? 24 : 25) . ' + -> - ' . ($_ <= 16 ? 'killed' : 'survived') } 1 .. 24;
+my $module = "package My; use v5.38;\n" . join('', map { "sub f$_ (\$n) { return \$n + $_ }\n" } 1 .. 40) . "1;\n";
+my $calls  = 'my @got = map { My->can("f$_")->(1) } 1 .. 40; is [@got[0 .. 31]], [2 .. 33];';
+my @expected = map { my $line = $_ + 1; "$line:" . ($_ < 10 ? 24 : 25) . ' + -> - ' . ($_ <= 32 ? 'killed' : 'survived') } 1 .. 40;
 
 subtest 'each mutant once' => sub {
     my $directory = File::Temp->newdir;
@@ -28,9 +28,10 @@ subtest 'each mutant once' => sub {
     for my $jobs (1, 4) {
         unlink $ENV{ENDS};
         is statuses(mutate_with($jobs, @files)), \@expected, "jobs => $jobs: the statuses";
-        is $starts{'t/my.t'}, 1 + $jobs, 'one start to record, and then all the jobs';
+        # How many depends on the time that the test takes
+        ok $jobs == 1 ? $starts{'t/my.t'} == 2 : $starts{'t/my.t'} > 2 && $starts{'t/my.t'} <= 1 + $jobs, 'one start to record, and then up to all the jobs' or diag $starts{'t/my.t'};
         # Also the one that records, and the ones that the mutants come from
-        is -s $ENV{ENDS}, 8 + 1 + $jobs, 'each one that survives has come to the end once';
+        is -s $ENV{ENDS}, 8 + $starts{'t/my.t'}, 'each one that survives has come to the end once';
     }
 };
 
@@ -39,7 +40,7 @@ subtest 'a test that cannot run twice at the same time' => sub {
     local $ENV{LOCK} = "$directory/lock";
     my $lock = 'use Fcntl qw(:flock); open my $lock, ">", $ENV{LOCK} or die; flock $lock, LOCK_EX | LOCK_NB or die "locked"; select undef, undef, undef, 0.2;';
     is statuses(mutate_with(4, 'lib/My.pm' => $module, 't/my.t' => "use v5.38; use Test2::V0; use My; $lock $calls $busy done_testing;\n")), \@expected, 'the statuses';
-    is $starts{'t/my.t'}, 1 + 4 + 1, 'it has run on its own then';
+    ok $starts{'t/my.t'} >= 1 + 2 + 1, 'it has run on its own then' or diag $starts{'t/my.t'};
 };
 
 subtest 'a mutant that was left to a test that fails later' => sub {
@@ -78,9 +79,10 @@ subtest 'a mutant that was left to a test that has to run on its own' => sub {
     my $result = mutate_with(
         4,
         'lib/My.pm' => $module,
-        't/a.t' => "use v5.38; use Test2::V0; use My; $lock if (\$is_alone) { pause(0.5) } my \$two = My::f1(1); is \$two, 2 if !\$is_alone; My->can(\"f\$_\")->(1) for 2 .. 16; pause(0.5); ok \$is_alone; $busy done_testing;\n",
+        't/a.t' => "use v5.38; use Test2::V0; use My; $lock if (\$is_alone) { pause(0.5) } my \$two = My::f1(1); is \$two, 2 if !\$is_alone; My->can(\"f\$_\")->(1) for 2 .. 40; pause(0.5); ok \$is_alone; $busy done_testing;\n",
         't/b.t' => "use v5.38; use Test2::V0; use My; $lock pause(1.5) if -e 'ran'; open my \$out, '>', 'ran'; is My::f1(1), 2; $busy done_testing;\n" =~ s/ENV\{LOCK\}/ENV{LOCK} . "b"/r,
     );
+    ok $starts{'t/a.t'} >= 1 + 2 + 1, 'it has run several times at once, and then on its own' or diag $starts{'t/a.t'};
     is $result->{broken}, [], 'no test fails on its own';
     is [$result->{mutants}[0]->@{qw(status test)}], ['killed', 't/b.t'], 'the other one has tried it then';
 };
