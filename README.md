@@ -5,7 +5,7 @@ Test2::Mutation - Find what the tests do not notice
 
 # SYNOPSIS
 
-In the directory of a distribution, with tests that use [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0):
+In the directory of a distribution:
 
 ```
 # Change the modules in lib, one operator at a time, and run the tests in t
@@ -34,7 +34,7 @@ test2-mutation -v
 
 Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
 the code a little, and runs the tests again. When none fails, either a test is missing, or the code
-does not matter.
+does not matter. The tests can use [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0).
 
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
 nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works) and ["HOW LONG IT TAKES"](#how-long-it-takes).
