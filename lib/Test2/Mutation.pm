@@ -403,6 +403,8 @@ This module is experimental. Its output and its methods may change.
 
 =item * C<!>, C<++>, constants and code in a string C<eval> are not mutated.
 
+=item * Nor are operators that a module adds. Next to one that binds like C<||>, a diff may lack parentheses.
+
 =item * A mutant may do the same as the original code. No test can kill it.
 
 =item * When a subtest depends on an earlier one, C<--exact> is needed.

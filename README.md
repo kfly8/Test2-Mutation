@@ -140,6 +140,7 @@ This module is experimental. Its output and its methods may change.
 - Perl 5.38 or later is required, and `fork`. Windows is not supported.
 - Only code in subs is mutated.
 - `!`, `++`, constants and code in a string `eval` are not mutated.
+- Nor are operators that a module adds. Next to one that binds like `||`, a diff may lack parentheses.
 - A mutant may do the same as the original code. No test can kill it.
 - When a subtest depends on an earlier one, `--exact` is needed.
 
