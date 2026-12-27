@@ -8,6 +8,7 @@
 #
 # An exception that is not needed any more fails, too. On GitHub Actions, the summary gets the most complex functions.
 use v5.36;
+use File::Basename qw(basename);
 use File::Temp ();
 use JSON::PP qw(decode_json);
 
@@ -23,10 +24,10 @@ sub lines_of (@command) {
 # cccc knows a file by its extension, which a command does not have, and it does not know XS
 my $directory = File::Temp->newdir;
 my %original;
-for my $path (glob('script/*'), map { s/\n//r } lines_of(qw(git ls-files --cached --others --exclude-standard *.xs))) {
+for my $path (glob('script/*'), grep { -e } map { s/\n//r } lines_of(qw(git ls-files --cached --others --exclude-standard *.xs))) {
     my $is_xs = $path =~ /\.xs\z/;
-    my $copy  = "$directory/" . ($path =~ s{/}{-}gr) . ($is_xs ? '.c' : '.pl');
-    write_file($copy, $is_xs ? c_of(read_file($path)) : read_file($path));
+    my $copy  = sprintf '%s/%d-%s%s', $directory, scalar(%original), basename($path), $is_xs ? '.c' : '.pl';
+    write_file($copy, $is_xs ? c_of($path) : read_file($path));
     $original{$copy} = $path;
 }
 
@@ -46,22 +47,27 @@ sub write_file ($path, $content) {
 }
 
 # The C code of an .xs file, with everything on the same line as there
-sub c_of ($xs) {
+sub c_of ($path) {
     # The macros for threads have no comma after them, or are no expression
-    $xs =~ s/\b([ap]THX)(_?)\b/$2 ? ' ' x 5 : $1 eq 'pTHX' ? 'void' : ' ' x 4/ge;
+    my $xs = read_file($path) =~ s/\b([ap]THX)(_?)\b/$2 ? ' ' x 5 : $1 eq 'pTHX' ? 'void' : ' ' x 4/ger;
     my ($c, $functions) = split /^(?=MODULE\s*=)/m, $xs, 2;
-    return $c if !defined $functions;
+    return join '', $c, map { function_of($path, $_) } split /(?<=\n)\n(?=\S)/, $functions // '';
+}
 
-    # After MODULE a function ends at the empty line before the next one, and has parts with a name instead of braces
-    my @paragraphs = split /(\n\n+(?=\S))/, $functions;
-    for (@paragraphs) {
-        next if !/\S/;
-        if (!s/\A(\S.*\n\w+\(.*\))[ \t]*\n/$1 {\n/) { s/.+//g; next }
-        s{^[ \t]*OUTPUT:.*}{$& =~ s/.+//gr}mse;
-        s/^[ \t]*(?:PREINIT|INIT|CODE|PPCODE|CLEANUP):[ \t]*$//mg;
-        s/\n*\z/}$&/;
-    }
-    return join '', $c, @paragraphs, "\n";
+# After MODULE a function ends at the empty line before the next one, and has parts with a name instead of braces.
+# Such a line is missing in the text, so there is one for the brace.
+sub function_of ($path, $text) {
+    my $empty = sub ($lines) { $lines =~ s/.+//gr };
+    $text =~ s{\A((?:(?:\#|/\*).*\n)+)}{$empty->($1)}e;
+    return $empty->($text) . "\n" if $text =~ /\A(?:\s*\z|MODULE\s*=|(?!BOOT:)[A-Z_]+:)/;
+
+    $text =~ s/\A(\n*)BOOT:/$1void BOOT() {/
+        or $text =~ s/\A(\n*(?:\S.*\n)?\S.*\w\(.*\))[ \t]*\n/$1 {\n/
+        or die "$path: this is no function that this script can read:\n$text";
+    state $code   = qr/PREINIT|INIT|CODE|PPCODE|POSTCALL|CLEANUP/;
+    state $others = qr/INPUT|OUTPUT|ALIAS|ATTRS|C_ARGS|CASE|INTERFACE|INTERFACE_MACRO|OVERLOAD|PROTOTYPE|SCOPE/;
+    $text =~ s{^[ \t]*(?:$others):.*?(?=^[ \t]*(?:$code|$others):|\z)}{$empty->($&)}gmse;
+    return $text =~ s/^[ \t]*(?:$code):[ \t]*$//mgr . "}\n";
 }
 
 if (my $summary = $ENV{GITHUB_STEP_SUMMARY}) {
