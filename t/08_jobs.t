@@ -76,11 +76,18 @@ subtest 'a signal while the tests start' => sub {
     my $starts = 0;
     local $SIG{TERM} = sub { };
     $pool->add(sub { $starts++; return { test => "$directory/wait.t", done => sub { } } });
-    $pool->add(sub { wait_for($directory, 1); kill TERM => $$; $starts++; return });
+    $pool->add(sub { wait_for($directory, 1); kill TERM => $$; $starts++; return { test => "$directory/wait.t", done => sub { } } });
     $pool->add(sub { $starts++; return });
-    is dies { $pool->run }, "stopped by SIGTERM\n", 'the signal';
-    is $starts, 2, 'nothing else starts';
-    ok !kill(0 => processes_in($directory)), 'what was running has ended';
+    my @started;
+    {
+        no warnings 'redefine';
+        my $start = \&Test2::Mutation::Pool::_start;
+        local *Test2::Mutation::Pool::_start = sub { push @started, 1; $start->(@_) };
+        is dies { $pool->run }, "stopped by SIGTERM\n", 'the signal';
+    }
+    is [$starts, scalar @started], [2, 1], 'nothing else starts';
+    is scalar(my @processes = processes_in($directory)), 1, 'one test was running';
+    ok !kill(0 => @processes), 'and has ended';
 };
 
 subtest 'the files of a run' => sub {

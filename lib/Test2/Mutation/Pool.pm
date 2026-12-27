@@ -36,8 +36,8 @@ sub run ($self) {
         eval {
             while (!$signal) {
                 while (!$signal && $self->{waiting}->@* && $self->{running}->%* < $self->{jobs}) {
-                    my $job = (shift $self->{waiting}->@*)->() or next;
-                    $self->_start($job);
+                    my $job = (shift $self->{waiting}->@*)->();
+                    $self->_start($job) if $job && !$signal;
                 }
                 last if !$self->{running}->%*;
                 vec(my $ready = '', fileno $ended, 1) = 1;
@@ -46,7 +46,10 @@ sub run ($self) {
             }
             1;
         } or $error = $@;
-        $self->_stop($signal // 'TERM') if $signal || defined $error;
+        if ($signal || defined $error) {
+            $self->_stop($signal // 'TERM');
+            $self->@{qw(waiting running)} = ([], {});    # the jobs may refer to the pool
+        }
     }
     die $error if defined $error && !$signal;
     return if !$signal;
