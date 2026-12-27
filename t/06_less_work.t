@@ -35,6 +35,10 @@ subtest 'no waiting for a loop that never ends' => sub {
     ok $seconds{0} < $seconds{1} - 0.8, 'counting is quicker than the clock' or diag "$seconds{0} $seconds{1}";
 
     is mutants('sub f () { my $i = 1; while ($i > 0 && $i < 2000) { $i -= 1 } return 1 }', 'use My; is My::f(), 1;')->[-1], '2:55 -= -> += survived', 'a loop that takes longer, but ends';
+
+    # Without a mutation nobody has counted what the child does
+    is mutants('sub f ($n) { return $n + 1 }', 'use My; My::f(1); my $pid = fork // die; if (!$pid) { My::f($_) for 1 .. 200_000; require POSIX; POSIX::_exit(0) } waitpid $pid, 0; is $?, 0;')->[0],
+        '2:23 + -> - survived', 'a process of the test that does much more';
 };
 
 subtest 'the first failure' => sub {

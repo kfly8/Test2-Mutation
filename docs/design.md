@@ -86,6 +86,10 @@ The steps:
 - Perl reuses the addresses of the ops that it frees. The last op at an address is the one that counts.
 - A loop that never ends may not get to the changed operator again. It uses the CPU, so `ITIMER_VIRTUAL` stops it:
   the clock of `alarm` belongs to the test. For one that waits, the parent has a clock too.
+- Counting all operators, and not only the changed one, would not help much. Most of the other loops do so much each
+  time that the clock is as quick, and some mutants get to an operator 80 times as often as before, and end.
+- A process that the test starts from a mutant has the number of visits of the mutant, but nobody has counted in such
+  a process without the change. So it is never taken for a loop that never ends.
 
 ## How it is checked
 

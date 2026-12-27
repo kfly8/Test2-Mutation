@@ -11,7 +11,9 @@ use Test2::V0;
 use B::SourceMap;
 use Cwd qw(getcwd);
 use File::Temp ();
+use POSIX qw(SIGVTALRM);
 use Test2::Mutation;
+use Time::HiRes qw(ITIMER_VIRTUAL setitimer);
 
 chdir 't/every' or die $!;
 unshift @INC, map { m{\A/} ? $_ : getcwd() . "/../../$_" } grep { !ref } @INC;
@@ -80,11 +82,11 @@ for my $mutant (@mutants) {
     if (!$pid) {
         open STDOUT, '>', '/dev/null';
         open STDERR, '>', "$directory/errors";
-        alarm 1;
+        setitimer(ITIMER_VIRTUAL, 1);    # stays for the next program, and does not depend on what else runs
         exec $^X, (map { "-I$_" } "$directory", @INC), 'test.pl';
     }
     waitpid $pid, 0;
-    my $expected = $? == 0 ? 'survived' : ($? & 127) == 14 ? 'timeout' : 'killed';
+    my $expected = $? == 0 ? 'survived' : ($? & 127) == SIGVTALRM ? 'timeout' : 'killed';
     my $line     = (split /^/, $source)[$mutant->{line} - 1];
     my $status   = $mutant->{status} eq 'not reached' ? 'survived' : $mutant->{status};
     is $status, $expected, "$mutant->{line}:$mutant->{column} $mutant->{text} -> $mutant->{replacement}"
