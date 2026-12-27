@@ -366,9 +366,9 @@ It depends on the tests. These are some well-known distributions with their own 
 GitHub Actions measures this after each change. The numbers, and how they are measured, are on
 L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
-Most of this comes from how the mutants start. L<Devel::Mutator> writes each change to the file, and runs all tests again.
-So it takes about as long as the tests for each mutant, or longer. Here the tests start once, and a mutant only runs what is left of a
-test:
+A mutant does not take long because the tests do not start again for it. L<Devel::Mutator> shows the difference. It writes each change
+to the file, and runs all tests again, so that each mutant takes as long as the tests, or longer. Here a mutant only
+runs what is left of a test:
 
                        Tests alone   Test2::Mutation       Devel::Mutator
     Try::Tiny 0.32     0.7 s         0.9 s, 15 mutants     8.5 s, 11 mutants

@@ -95,7 +95,7 @@ Of Test2::Mutation, with `-j 1` / `-j $jobs`. The machines are not always the sa
 [measure.pl](@{[ URL ]}/blob/main/author/benchmark/measure.pl) runs each command in a new container without a network, and nothing else
 at the same time. The times are of the whole command, from its start to its end, without the start of the container. They
 are the median of 5 runs for the tests alone and the small library with Test2::Mutation and StrykerJS, and of 3 runs for
-the distributions from CPAN. The others run once, as they take long. To try it with Docker:
+the distributions from CPAN with Test2::Mutation. The others run once, as they take long. To try it with Docker:
 
 ```
 perl author/benchmark/measure.pl > results.jsonl
