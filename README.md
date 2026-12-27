@@ -72,8 +72,8 @@ test2-mutation -v       # also shows what the tests have noticed
 It prints each change that no test has noticed. There are three things to do about one: write a test that fails with it,
 remove code that does not matter, or leave it when both versions do the same.
 
-The exit status is 0 when the tests notice everything, 1 when they do not, and 2 when a test could not be used, so it also
-works in CI. [test2-mutation](https://metacpan.org/pod/test2-mutation) has all the options.
+The exit status is 0 when the tests notice everything, 1 when they do not or no test loads one of the modules, and 2 when a
+test could not be used, so it also works in CI. [test2-mutation](https://metacpan.org/pod/test2-mutation) has all the options.
 
 # DESCRIPTION
 

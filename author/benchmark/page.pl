@@ -35,7 +35,7 @@ my $rewritten = join '', map {
 } ($newest->{rewritten} // [])->@*;
 
 my ($own_version)       = map { $_->{version} } $newest->{distributions}->@*;
-my ($rewritten_version) = map({ $_->{version} } ($newest->{rewritten} // [])->@*), '';
+my ($rewritten_version) = (map({ $_->{version} } ($newest->{rewritten} // [])->@*), '');
 
 # How it has changed: the same for each of the earlier results, as far as it was measured then
 my @own     = ('Test2::Mutation', map { $_->{name} } $newest->{distributions}->@*);
