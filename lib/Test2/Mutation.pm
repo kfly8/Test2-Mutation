@@ -406,8 +406,8 @@ change to the file, and starts all tests again. This is the same small library f
     StrykerJS 10.2.0          0.33 s        143       96%       1.7 s
     Devel::Mutator 0.03       0.07 s        104       97%       15 s
 
-All do one mutant after the other here, on a machine of GitHub Actions in December 2026. The first two change the same 143
-operators in the same way, and Test2::Mutation also changes 14 conditions. StrykerJS has more kinds of changes, which are
+All do one mutant after the other here, on a machine of GitHub Actions in December 2026. The first two have the same
+143 mutants, and Test2::Mutation has 14 more, for conditions. StrykerJS has more kinds of changes, which are
 turned off for this. Five of the mutants of Devel::Mutator never end, and the 10 seconds that it waits for each are not in the table.
 
 A module with thousands of lines can take minutes. For a pull request, C<--in-diff> only changes the lines of a diff:
