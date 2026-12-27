@@ -95,6 +95,10 @@ subtest 'what cannot be read' => sub {
     like dies { read_diff("diff A.pm B.pm\n\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff: \@\@/, 'no path after a line of diff';
     like dies { read_diff("$header\@\@ -1 +1 \@\@\n-one\n+two\n+three\n") }, qr/^not a unified diff: \+three$/, 'more lines than the hunk has';
     like dies { read_diff("$header\@\@ -1 +1,2 \@\@\n one\n two\n") }, qr/^the diff has a hunk with too many lines$/, 'more of the old lines';
+    like dies { read_diff("$header+one\n") }, qr/^not a unified diff: \+one$/, 'no first line of the hunk';
+    like dies { read_diff("$header\@\@ -0,0 +1 \@\@\n+one\ndiff --git a/lib/B.pm b/lib/B.pm\n\@\@ -0,0 +1 \@\@\n+one\n") }, qr/^not a unified diff: \@\@/, 'no path of the second file';
+    like dies { read_diff("$header\@\@ -0,0 +1 \@\@\n+one\n--- a/lib/B.pm\n\@\@ -0,0 +1 \@\@\n+one\n") }, qr/^not a unified diff: \@\@/, 'only its old path';
+    like dies { read_diff("$header\@\@ -0,0 +0 \@\@\n+one\n") }, qr/^not a unified diff: \@\@/, 'a line 0';
     like dies { read_diff("diff --cc lib/A.pm\n$header\@\@\@ -1,1 -1,1 +1,1 \@\@\@\n++one\n") }, qr/^the diff of a merge /, 'a merge';
 };
 
@@ -103,6 +107,7 @@ subtest 'only these are changed' => sub {
     for my $jobs (1, 2) {
         is statuses(mutate(@files, { in_diff => $diff, jobs => $jobs })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], "with one, and jobs => $jobs";
     }
+    is statuses(mutate(@files, { in_diff => $diff =~ s{b/lib}{./lib}r })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], 'another way to write the path';
     is statuses(mutate(@files, { in_diff => $diff, exact => 1 })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], 'exact';
     is statuses(mutate(@files, { in_diff => $diff =~ s{(?<=[-+] )[ab]/}{}gr })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], 'a path without a prefix';
 };

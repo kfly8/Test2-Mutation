@@ -45,7 +45,7 @@ sub _look_only_at ($self, $changed) {
     my %is_file = map { $_ => 1 } $self->{files}->@*;
     my %lines;
     for my $change (@$changed) {
-        my ($path) = grep { $is_file{$_} } $change->{paths}->@* or next;
+        my ($path) = grep { $is_file{$_} } map { File::Spec->abs2rel($_) } $change->{paths}->@* or next;
         my @source = split /\n/, _read_file($path) =~ s/\n\z//r, -1;
         for my $number (sort { $a <=> $b } keys $change->{lines}->%*) {
             my $line = $source[ $number - 1 ];
