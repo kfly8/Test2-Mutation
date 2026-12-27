@@ -1,7 +1,9 @@
 package Test2::Mutation::Pool;
 use v5.38;
 
+use Config qw(%Config);
 use File::Path ();
+use File::Spec ();
 use POSIX ();
 use Time::HiRes ();
 use Test2::Mutation::Report qw(read_report);
@@ -74,6 +76,8 @@ sub _start ($self, $job) {
 
     # A module that is not installed, such as this one, may come from PERL5LIB or -I
     my @include = map { "-I$_" } $self->{include}->@*, grep { !ref } @INC;
+    # A test may start another perl, which finds the modules as with prove
+    my $library = join $Config{path_sep}, (map { File::Spec->rel2abs($_) } $self->{include}->@*), $ENV{PERL5LIB} // ();
     $run{start} = $run{since} = Time::HiRes::time();
     my $pid = fork // die "fork: $!";
     if (!$pid) {
@@ -81,6 +85,7 @@ sub _start ($self, $job) {
         open STDIN,  '<',  '/dev/null';
         open STDOUT, '>',  $run{output};
         open STDERR, '>&', \*STDOUT;
+        $ENV{PERL5LIB} = $library;
         exec $^X, @include, @options, $job->{test} or POSIX::_exit(127);
     }
     $self->{running}{$pid} = \%run;
