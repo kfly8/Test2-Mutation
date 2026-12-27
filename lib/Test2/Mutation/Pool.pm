@@ -35,19 +35,7 @@ sub run ($self) {
         my $handler = $SIG{CHLD};
         local $SIG{CHLD} = sub { syswrite $end, '.'; $handler->(@_) if ref $handler eq 'CODE' };
 
-        eval {
-            while (!$signal) {
-                while (!$signal && $self->{waiting}->@* && $self->{running}->%* < $self->{jobs}) {
-                    my $job = (shift $self->{waiting}->@*)->();
-                    $self->_start($job) if $job && !$signal;
-                }
-                last if !$self->{running}->%*;
-                vec(my $ready = '', fileno $ended, 1) = 1;
-                sysread $ended, my $ignored, 1000 if !$signal && select($ready, undef, undef, 0.05) > 0;
-                $self->_look_at($_) for grep { !$signal } sort { $a <=> $b } keys $self->{running}->%*;
-            }
-            1;
-        } or $error = $@;
+        eval { $self->_run_until(\$signal, $ended); 1 } or $error = $@;
         if ($signal || defined $error) {
             $self->_stop($signal // 'TERM');
             $self->@{qw(waiting running)} = ([], {});    # the jobs may refer to the pool
@@ -58,6 +46,25 @@ sub run ($self) {
     File::Path::remove_tree($self->{directory});
     kill $signal => $$;
     die "stopped by SIG$signal\n";
+}
+
+# Until nothing is left, or there is a signal. The pipe has something to read when a test may have ended.
+sub _run_until ($self, $signal, $ended) {
+    while (!$$signal) {
+        $self->_start_some($signal);
+        return if !$self->{running}->%*;
+        vec(my $ready = '', fileno $ended, 1) = 1;
+        sysread $ended, my $ignored, 1000 if !$$signal && select($ready, undef, undef, 0.05) > 0;
+        $self->_look_at($_) for grep { !$$signal } sort { $a <=> $b } keys $self->{running}->%*;
+    }
+}
+
+# As many as may run at the same time
+sub _start_some ($self, $signal) {
+    while (!$$signal && $self->{waiting}->@* && $self->{running}->%* < $self->{jobs}) {
+        my $job = (shift $self->{waiting}->@*)->();
+        $self->_start($job) if $job && !$$signal;
+    }
 }
 
 sub _start ($self, $job) {
