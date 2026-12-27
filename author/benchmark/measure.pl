@@ -23,7 +23,7 @@ my $test2_mutation = {
     command => sub ($jobs) { "test2-mutation -j $jobs" },
     most    => 1,    # as exit status. More when a test could not be used, and then the mutants are not all tried.
     count   => sub ($output) {
-        my ($mutants, $counts) = $output =~ /^(\d+) mutants: (.*)\. The tests notice/m or return;
+        my ($mutants, $counts) = $output =~ /^(\d+) mutants: (.*)\. Mutation score/m or return;
         my %count = map { reverse split / /, $_, 2 } split /, /, $counts;
         return { mutants => 0 + $mutants, noticed => ($count{killed} // 0) + ($count{timeout} // 0) };
     },

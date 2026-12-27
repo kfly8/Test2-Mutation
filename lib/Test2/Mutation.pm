@@ -241,12 +241,12 @@ sub format_mutant ($class, $mutant, $source_line) {
 }
 
 sub format_summary ($class, $mutants) {
+    return "0 mutants.\n" if !@$mutants;
     my %count;
     $count{ $_->{status} }++ for @$mutants;
-    my $noticed = ($count{killed} // 0) + ($count{timeout} // 0);
-    return sprintf "%d mutants: %s. The tests notice %s.\n", scalar @$mutants,
-        join(', ', map { "$count{$_} $_" } grep { $count{$_} } STATUSES) || 'none',
-        @$mutants ? sprintf('%.0f%%', 100 * $noticed / @$mutants) : 'nothing';
+    return sprintf "%d mutants: %s. Mutation score: %.0f%%\n", scalar @$mutants,
+        join(', ', map { "$count{$_} $_" } grep { $count{$_} } STATUSES),
+        100 * (($count{killed} // 0) + ($count{timeout} // 0)) / @$mutants;
 }
 
 1;
@@ -282,7 +282,7 @@ tell you this.
 It makes a small change to your code, and runs your tests. The changed code is called a I<mutant>. When a test fails, the
 mutant is I<killed>. When all tests pass, it has I<survived>, and you know what your tests miss.
 
-For example, the tests of this module run all of its code:
+For example, here is a module:
 
     package Price;
     use v5.38;
@@ -291,7 +291,8 @@ For example, the tests of this module run all of its code:
         return $total >= 5000 ? 0 : 500;
     }
 
-    # in t/price.t
+Its tests run all of the code, and pass:
+
     is Price::shipping(9000), 0,   'free for a big order';
     is Price::shipping(1000), 500, 'not for a small one';
 
@@ -309,7 +310,7 @@ C<test2-mutation -v> makes three mutants of it. Without C<-v>, it does not show 
             return $total >= 5000 ? 0 : 500;
                                   ^
 
-    3 mutants: 2 killed, 1 survived. The tests notice 67%.
+    3 mutants: 2 killed, 1 survived. Mutation score: 67%
 
 The first one has survived, as no test has an order of exactly 5000. This one kills it:
 

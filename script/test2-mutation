@@ -141,8 +141,8 @@ Also shows the mutants that the tests have noticed.
 
 =head1 OUTPUT
 
-It prints each mutant that the tests do not kill, and a summary. L<Test2::Mutation/DESCRIPTION> has an example. Each
-mutant has one of these statuses:
+It prints each mutant that the tests do not kill, and a summary. The mutation score tells how many are killed.
+L<Test2::Mutation/DESCRIPTION> has an example. Each mutant has one of these statuses:
 
 =over 4
 

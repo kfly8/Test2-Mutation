@@ -26,23 +26,50 @@ See [test2-mutation](https://metacpan.org/pod/test2-mutation) for all options.
 Test2::Mutation is a mutation testing tool. It finds code that your tests run, but do not check. Code coverage cannot
 tell you this.
 
-It makes a small change to your code, such as `>=` to `>`, and runs your tests. The changed code is called a
-_mutant_. When a test fails, the mutant is _killed_. When all tests pass, it has _survived_, and you know what your
-tests miss:
+It makes a small change to your code, and runs your tests. The changed code is called a _mutant_. When a test fails, the
+mutant is _killed_. When all tests pass, it has _survived_, and you know what your tests miss.
 
-```
-lib/Price.pm:6:27: && -> ||  survived
-        if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
-                               ^^
+For example, here is a module:
 
-lib/Price.pm:6:37: >= -> >  survived
-        if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
-                                         ^^
+```perl
+package Price;
+use v5.38;
 
-6 mutants: 4 killed, 2 survived. The tests notice 67%.
+sub shipping ($total) {
+    return $total >= 5000 ? 0 : 500;
+}
 ```
 
-Here, no test uses the coupon for a small order, or for an order of exactly 5000. Adding these two kills both mutants.
+Its tests run all of the code, and pass:
+
+```
+is Price::shipping(9000), 0,   'free for a big order';
+is Price::shipping(1000), 500, 'not for a small one';
+```
+
+`test2-mutation -v` makes three mutants of it. Without `-v`, it does not show the killed ones:
+
+```
+lib/Price.pm:5:18: >= -> >  survived
+        return $total >= 5000 ? 0 : 500;
+                      ^^
+
+lib/Price.pm:5:18: >= -> <  killed
+        return $total >= 5000 ? 0 : 500;
+                      ^^
+
+lib/Price.pm:5:26: ? -> not ?  killed
+        return $total >= 5000 ? 0 : 500;
+                              ^
+
+3 mutants: 2 killed, 1 survived. Mutation score: 67%
+```
+
+The first one has survived, as no test has an order of exactly 5000. This one kills it:
+
+```
+is Price::shipping(5000), 0, 'free from 5000 on';
+```
 
 It works with tests that use [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), and never modifies your files.
 
