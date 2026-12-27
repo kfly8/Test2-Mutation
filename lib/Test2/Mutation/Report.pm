@@ -16,11 +16,12 @@ sub rank_of ($status) {
 # What each kind of line adds to the rest. A point is an operator that the test has loaded, with a number for each
 # choice of what to put there.
 my %add = (
-    mutation => sub ($read, $point, $choice, $id, $path, $line, $column, $text, $replacement) {
+    mutation => sub ($read, $point, $choice, $id, $path, $line, $column, $text, $replacement, @condition) {
         $read->{ids_of}{$point}[$choice] = $id;
         $read->{mutants}{$id} //= {
             path => $path, line => $line, column => $column, order => $choice,
             text => $text, replacement => $replacement, status => 'not reached',
+            (@condition ? (condition => \@condition) : ()),    # line and column, of its start and of its end
         };
     },
     status => sub ($read, $point, $choice, $status) {

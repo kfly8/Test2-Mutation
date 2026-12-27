@@ -162,10 +162,11 @@ sub _aim_all ($from, $addresses, $operators) {
 sub _aim_at ($point, $operator, $out) {
     my $path  = _path_of($operator->{file});
     my $place = join ':', $path, $operator->@{qw(line column)};
+    my @condition = $operator->{condition} ? $operator->{condition}->@{qw(line column end_line end_column)} : ();
     my (@names, @ids);
     for my $mutation (mutations_of($operator)) {
         my $id = "$place:$mutation->{text}";
-        say $out join "\t", 'mutation', "$$.$point", scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
+        say $out join "\t", 'mutation', "$$.$point", scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text}, @condition;
         push @names, $known{$id} ? '' : $mutation->{op};
         push @ids, $id;
     }

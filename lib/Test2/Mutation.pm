@@ -7,7 +7,7 @@ use File::Temp ();
 use List::Util qw(min);
 use Test2::Mutation::Diff qw(read_diff);
 use Test2::Mutation::Marks;
-use Test2::Mutation::Mutators qw(describe);
+use Test2::Mutation::Mutators qw(changes_of describe);
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
 
@@ -233,12 +233,23 @@ sub _read_file ($path) {
     return <$in> // '';
 }
 
-sub format_mutant ($class, $mutant, $source_line) {
-    my $before = substr $source_line, 0, $mutant->{column};
-    my $marker = ($before =~ s/[^\t]/ /gr) . '^' x length $mutant->{text};
-    chomp $source_line;
-    return sprintf "%s:%d:%d: %s: %s\n    %s\n    %s\n",
-        $mutant->@{qw(path line column status)}, describe($mutant->@{qw(text replacement)}), $source_line, $marker;
+# As a diff, with all the lines of the file
+sub format_mutant ($class, $mutant, $lines) {
+    my $title = sprintf '%s:%d:%d: %s', $mutant->@{qw(path line column status)};
+    my @changes = changes_of($mutant);
+    if (!@changes) {
+        my $source = $lines->[$mutant->{line} - 1] =~ s/\R\z//r;
+        my $marker = (substr($source, 0, $mutant->{column}) =~ s/[^\t]/ /gr) . '^' x length $mutant->{text};
+        return join "\n", "$title: " . describe($mutant), "    $source", "    $marker", '';
+    }
+    my %new;
+    # From the last one, as the columns are the ones of the source
+    for my $change (reverse @changes) {
+        my ($line, $column, $length, $text) = @$change;
+        substr($new{$line} //= $lines->[$line - 1] =~ s/\R\z//r, $column, $length) = $text;
+    }
+    my ($first, $last) = (sort { $a <=> $b } keys %new)[0, -1];
+    return join "\n", $title, map({ my $old = $lines->[$_ - 1] =~ s/\R\z//r; defined $new{$_} ? ("-   $old", "+   $new{$_}") : "    $old" } $first .. $last), '';
 }
 
 sub format_summary ($class, $mutants) {
@@ -299,17 +310,17 @@ Its tests run all of the code, and pass:
 
 C<test2-mutation -v> makes three mutants of it. Without C<-v>, it does not show the killed ones:
 
-    lib/Price.pm:5:18: survived: replaced >= with >
-            return $total >= 5000 ? 0 : 500;
-                          ^^
+    lib/Price.pm:5:18: survived
+    -       return $total >= 5000 ? 0 : 500;
+    +       return $total > 5000 ? 0 : 500;
 
-    lib/Price.pm:5:18: killed: replaced >= with <
-            return $total >= 5000 ? 0 : 500;
-                          ^^
+    lib/Price.pm:5:18: killed
+    -       return $total >= 5000 ? 0 : 500;
+    +       return $total < 5000 ? 0 : 500;
 
-    lib/Price.pm:5:26: killed: negated the condition of ?:
-            return $total >= 5000 ? 0 : 500;
-                                  ^
+    lib/Price.pm:5:26: killed
+    -       return $total >= 5000 ? 0 : 500;
+    +       return !($total >= 5000) ? 0 : 500;
 
     3 mutants: 2 killed, 1 survived. Mutation score: 67%
 
@@ -374,7 +385,7 @@ These operators and conditions are mutated:
     &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
     //  //=                         ||  and  ||=                     //  to  ||
     if  unless  elsif  ?:           the opposite condition           if  to  unless
-    while  until  for (;;)          the loop never runs
+    while  until  for (;;)          the loop never runs              while ($x)  to  while (($x) and 0)
 
 =head1 CAVEATS
 

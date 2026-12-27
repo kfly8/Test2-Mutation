@@ -37,12 +37,12 @@ subtest 'the example of the documentation' => sub {
     my ($tests) = read_file('eg/price/t/price.t') =~ /^((?:is .*\n)+)/m;
     like $pod, qr/\n\n\Q$code\E\n/, 'and so is the code';
     like $pod, qr/\n\Q$tests\E\n/, 'and the tests';
-    is [(command('eg/price'))[0] =~ /^lib\S+ (\w+): /mg], ['survived'], 'without -v, there are only the others';
+    is [(command('eg/price'))[0] =~ /^lib\S+ (\w+)$/mg], ['survived'], 'without -v, there are only the others';
 };
 
 subtest 'options' => sub {
     my ($output, $errors, $status) = command('eg/price', '-v', '-t', 't/price.t', '-I', 'lib', './lib/Price.pm');
-    is scalar(() = $output =~ /^lib\S+ killed: /mg), 2, '-v shows the ones that are killed';
+    is scalar(() = $output =~ /^lib\S+ killed$/mg), 2, '-v shows the ones that are killed';
 
     is [(command('eg/price/lib', '-I', '.', '-t', '../t/price.t', './Price.pm'))[1, 2]], ['', 1], 'a module in the current directory';
 

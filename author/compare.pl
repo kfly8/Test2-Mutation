@@ -51,7 +51,7 @@ for my $mutant ($result->{mutants}->@*) {
     write_file($path, $source);
     $status = 'survived' if $status eq 'not reached';
     if ($status eq $expected) { $count{same}++ }
-    else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, $lines[$mutant->{line} - 1]) }
+    else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, \@lines) }
 }
 say join ', ', map { "$count{$_} $_" } sort keys %count;
 chdir '/'; # so that the copy can be removed

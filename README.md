@@ -50,17 +50,17 @@ is Price::shipping(1000), 500, 'not for a small one';
 `test2-mutation -v` makes three mutants of it. Without `-v`, it does not show the killed ones:
 
 ```
-lib/Price.pm:5:18: survived: replaced >= with >
-        return $total >= 5000 ? 0 : 500;
-                      ^^
+lib/Price.pm:5:18: survived
+-       return $total >= 5000 ? 0 : 500;
++       return $total > 5000 ? 0 : 500;
 
-lib/Price.pm:5:18: killed: replaced >= with <
-        return $total >= 5000 ? 0 : 500;
-                      ^^
+lib/Price.pm:5:18: killed
+-       return $total >= 5000 ? 0 : 500;
++       return $total < 5000 ? 0 : 500;
 
-lib/Price.pm:5:26: killed: negated the condition of ?:
-        return $total >= 5000 ? 0 : 500;
-                              ^
+lib/Price.pm:5:26: killed
+-       return $total >= 5000 ? 0 : 500;
++       return !($total >= 5000) ? 0 : 500;
 
 3 mutants: 2 killed, 1 survived. Mutation score: 67%
 ```
@@ -121,7 +121,7 @@ Code                            Mutation                         Example
 &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
 //  //=                         ||  and  ||=                     //  to  ||
 if  unless  elsif  ?:           the opposite condition           if  to  unless
-while  until  for (;;)          the loop never runs
+while  until  for (;;)          the loop never runs              while ($x)  to  while (($x) and 0)
 ```
 
 # CAVEATS

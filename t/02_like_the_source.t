@@ -13,6 +13,7 @@ use Cwd qw(getcwd);
 use File::Temp ();
 use POSIX qw(SIGVTALRM);
 use Test2::Mutation;
+use Test2::Mutation::Mutators qw(changes_of);
 use Time::HiRes qw(ITIMER_VIRTUAL setitimer);
 
 chdir 't/every' or die $!;
@@ -41,45 +42,18 @@ is scalar(keys %in_twin), scalar @twins, 'the twin has the same operators';
 open my $in, '<', 'twin/Every.pm' or die $!;
 my @twin = <$in>;
 
-# Where the parenthesis at this column closes
-my sub closing ($line, $open) {
-    my $depth = 0;
-    for my $column ($open .. length($line) - 1) {
-        my $character = substr $line, $column, 1;
-        $depth++ if $character eq '(';
-        return $column if $character eq ')' && --$depth == 0;
-    }
-    die "No parenthesis in $line";
-}
+my @source = do { open my $in, '<', 'lib/Every.pm' or die $!; <$in> };
 
-# The condition of a loop that never runs again, whatever it is
-my sub never ($line, $column, $text) {
-    if ($text eq 'for') {
-        my $open = index $line, '(', index $line, ';', $column;
-        substr $line, closing($line, $open), 1, '&& 0)';
-        return $line;
-    }
-    substr $line, index($line, '(', $column), 1, $text eq 'until' ? '(1 || ' : '(0 && ';
-    return $line;
-}
-
-# The condition of "?:" is in parentheses there
-my sub negated ($line, $column) {
-    my $open = 0;
-    $open++ until substr($line, $open, 1) eq '(' && closing($line, $open) == $column - 2;
-    substr $line, $open, 0, '!';
-    return $line;
-}
-
+# An operator changes in the twin, where parentheses keep its operands. The other changes are the ones that are shown.
 my sub changed ($mutant) {
+    my @lines = $mutant->{replacement} =~ / / ? @source : @twin;
     my ($number, $column) = split /:/, $in_twin{"$mutant->{line}:$mutant->{column}"};
-    my @lines = @twin;
-    my $line  = \$lines[$number - 1];
-    my ($text, $replacement) = $mutant->@{qw(text replacement)};
-    if ($replacement =~ /\Anever/) { $$line = never($$line, $column, $text) }
-    elsif ($text eq '?')           { $$line = negated($$line, $column) }
-    elsif ($text eq 'elsif')       { substr $$line, index($$line, '(', $column) + 1, 0, '!' }
-    else                           { substr $$line, $column, length $text, $replacement }
+    my @changes = $mutant->{replacement} =~ / / ? changes_of($mutant) : [$number, $column, length $mutant->{text}, $mutant->{replacement}];
+    ok scalar(@changes), "$mutant->{line}:$mutant->{column} can be shown";
+    for my $change (reverse @changes) {
+        my ($line, $from, $length, $text) = @$change;
+        substr($lines[$line - 1], $from, $length) = $text;
+    }
     return join '', @lines;
 }
 

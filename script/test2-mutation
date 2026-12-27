@@ -41,7 +41,7 @@ my %source;
 for my $mutant ($result->{mutants}->@*) {
     next if !$verbose && $mutant->{status} =~ /\A(?:killed|timeout)\z/;
     my $lines = $source{ $mutant->{path} } //= do { open my $in, '<', $mutant->{path} or die "$mutant->{path}: $!"; [<$in>] };
-    say Test2::Mutation->format_mutant($mutant, $lines->[ $mutant->{line} - 1 ]);
+    say Test2::Mutation->format_mutant($mutant, $lines);
 }
 say "$_: no test loads it\n" for $result->{unused}->@*;
 print Test2::Mutation->format_summary($result->{mutants});
@@ -141,7 +141,7 @@ Also shows the mutants that the tests have noticed.
 
 =head1 OUTPUT
 
-It prints each mutant that the tests do not kill, and a summary. The mutation score tells how many are killed.
+It prints each mutant that the tests do not kill as a diff, and a summary. The mutation score tells how many are killed.
 L<Test2::Mutation/DESCRIPTION> has an example. Each mutant has one of these statuses:
 
 =over 4
@@ -169,7 +169,8 @@ This code only runs in a child process of a test, or while there is one. A mutan
 
 =back
 
-A mutated operator keeps its operands. In C<$x && $y && $z>, the first C<&&> becomes C<($x || $y) && $z>.
+A mutated operator keeps its operands, which the diff does not show. In C<$x && $y && $z>, the first C<&&> becomes
+C<($x || $y) && $z>.
 
 =head1 EXIT STATUS
 

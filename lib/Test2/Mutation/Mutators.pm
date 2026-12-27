@@ -2,7 +2,7 @@ package Test2::Mutation::Mutators;
 use v5.38;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(mutations_of describe);
+our @EXPORT_OK = qw(mutations_of changes_of describe);
 
 # What is written in the source => what could be written instead, and the op that does it
 my %comparisons = (
@@ -63,11 +63,21 @@ sub mutations_of ($operator) {
     return map { { text => $_->[0], op => $prefix . $_->[1] } } @found;
 }
 
-# What a mutation has done, in words
-sub describe ($text, $replacement) {
-    return "skipped the $text loop" if $replacement =~ /\Anever /;
-    return 'negated the condition of ' . ($text eq '?' ? '?:' : $text) if $replacement =~ /\bnot\b/;
-    return "replaced $text with $replacement";
+# What to write instead: the changes of the source, each as [line, column, length, text]. Returns nothing when
+# the place of a condition is not known.
+sub changes_of ($mutant) {
+    my ($text, $replacement, $condition) = $mutant->@{qw(text replacement condition)};
+    return [$mutant->@{qw(line column)}, length $text, $replacement] if $replacement !~ / /;
+    return if !$condition;
+    my ($before, $after) = $replacement !~ /\Anever/ ? ('!(', ')') : $text eq 'until' ? ('(', ') or 1') : ('(', ') and 0');
+    return [$condition->@[0, 1], 0, $before], [$condition->@[2, 3], 0, $after];
+}
+
+# The same in words
+sub describe ($mutant) {
+    my ($text, $replacement) = $mutant->@{qw(text replacement)};
+    return "skipped the $text loop" if $replacement =~ /\Anever/;
+    return 'negated the condition of ' . ($text eq '?' ? '?:' : $text);
 }
 
 1;
