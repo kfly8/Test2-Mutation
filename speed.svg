@@ -1,37 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="302" viewBox="0 0 760 302" role="img" aria-labelledby="title description">
-<title id="title">Time for one mutant</title>
-<desc id="description">Test2::Mutation 6 ms, StrykerJS 7 ms, Infection 366 ms, cosmic-ray 367 ms, mutmut 374 ms, Devel::Mutator 1,279 ms</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="314" viewBox="0 0 760 314" role="img" aria-labelledby="title description">
+<title id="title">How long it takes</title>
+<desc id="description">Try::Tiny: 0.6 s for the tests alone, 0.7 s with 15 mutants; HTTP::Date: 0.4 s for the tests alone, 1.0 s with 95 mutants; URI: 2.7 s for the tests alone, 15.3 s with 920 mutants; Moo: 3.3 s for the tests alone, 22.8 s with 434 mutants</desc>
 <style>
 text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #191919 }
 .title { font-size: 17px; font-weight: 600 }
-.small, .language { font-size: 12px; font-weight: 400; fill: #666 }
-.number { font-variant-numeric: tabular-nums }
-text.this { font-weight: 600 }
-path.this { fill: #257de0 }
-path.other { fill: #b3b3b3 }
+.name { font-weight: 600 }
+.small { font-size: 12px; fill: #666 }
+.number { font-size: 13px }
+.tests { fill: #b3b3b3 }
+.mutants { fill: #257de0 }
 .axis { stroke: #c2c2c2; fill: none }
 </style>
-<rect x="0.5" y="0.5" width="759" height="301" rx="8" fill="#fff" stroke="#e7e7e7"/>
-<text class="title" x="24" y="32">Time for one mutant</text>
-<text class="small" x="24" y="52">The same small library and tests in each language, one mutant after the other. Shorter is better.</text>
-<text class="name this" x="24" y="89">Test2::Mutation <tspan class="language">Perl</tspan></text>
-<path class="this" d="M232 76 h0.00 a2.18 2.18 0 0 1 2.18 2.18 v11.63 a2.18 2.18 0 0 1 -2.18 2.18 h-0.00 z"/>
-<text class="number this" x="242.2" y="89">6 ms</text>
-<text class="name other" x="24" y="121">StrykerJS <tspan class="language">JavaScript</tspan></text>
-<path class="other" d="M232 108 h0.00 a2.30 2.30 0 0 1 2.30 2.30 v11.40 a2.30 2.30 0 0 1 -2.30 2.30 h-0.00 z"/>
-<text class="number other" x="242.3" y="121">7 ms</text>
-<text class="name other" x="24" y="153">Infection <tspan class="language">PHP</tspan></text>
-<path class="other" d="M232 140 h120.84 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-120.84 z"/>
-<text class="number other" x="364.8" y="153">366 ms</text>
-<text class="name other" x="24" y="185">cosmic-ray <tspan class="language">Python</tspan></text>
-<path class="other" d="M232 172 h121.27 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-121.27 z"/>
-<text class="number other" x="365.3" y="185">367 ms</text>
-<text class="name other" x="24" y="217">mutmut <tspan class="language">Python</tspan></text>
-<path class="other" d="M232 204 h123.63 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-123.63 z"/>
-<text class="number other" x="367.6" y="217">374 ms</text>
-<text class="name other" x="24" y="249">Devel::Mutator <tspan class="language">Perl</tspan></text>
-<path class="other" d="M232 236 h432.00 a4.00 4.00 0 0 1 4.00 4.00 v8.00 a4.00 4.00 0 0 1 -4.00 4.00 h-432.00 z"/>
-<text class="number other" x="676.0" y="249">1,279 ms</text>
-<path class="axis" d="M231.5 70 V258"/>
-<text class="small" x="24" y="286">Measured by GitHub Actions on 2026-12-27</text>
+<rect x="0.5" y="0.5" width="759" height="313" rx="8" fill="#fff" stroke="#e7e7e7"/>
+<text class="title" x="24" y="32">How long it takes</text>
+<text class="small" x="24" y="52">Without -j, so only one process at a time. Measured by GitHub Actions on 2026-12-27.</text>
+<rect class="tests" x="24" y="68" width="12" height="12" rx="2"/>
+<text class="small" x="42" y="78">The tests alone</text>
+<rect class="mutants" x="148" y="68" width="12" height="12" rx="2"/>
+<text class="small" x="166" y="78">Test2::Mutation, with all mutants</text>
+<text class="name" x="24" y="119">Try::Tiny</text>
+<text class="small" x="24" y="136">0.32, 15 mutants</text>
+<path class="tests" d="M200 108 h7.51 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-7.51 z"/>
+<text class="number" x="219.5" y="119">0.6 s</text>
+<path class="mutants" d="M200 124 h10.01 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-10.01 z"/>
+<text class="number" x="222.0" y="135">0.7 s</text>
+<text class="name" x="24" y="169">HTTP::Date</text>
+<text class="small" x="24" y="186">6.08, 95 mutants</text>
+<path class="tests" d="M200 158 h3.31 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-3.31 z"/>
+<text class="number" x="215.3" y="169">0.4 s</text>
+<path class="mutants" d="M200 174 h15.93 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-15.93 z"/>
+<text class="number" x="227.9" y="185">1.0 s</text>
+<text class="name" x="24" y="219">URI</text>
+<text class="small" x="24" y="236">5.40, 920 mutants</text>
+<path class="tests" d="M200 208 h52.57 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-52.57 z"/>
+<text class="number" x="264.6" y="219">2.7 s</text>
+<path class="mutants" d="M200 224 h316.17 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-316.17 z"/>
+<text class="number" x="528.2" y="235">15.3 s</text>
+<text class="name" x="24" y="269">Moo</text>
+<text class="small" x="24" y="286">2.005005, 434 mutants</text>
+<path class="tests" d="M200 258 h64.82 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-64.82 z"/>
+<text class="number" x="276.8" y="269">3.3 s</text>
+<path class="mutants" d="M200 274 h472.00 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-472.00 z"/>
+<text class="number" x="684.0" y="285">22.8 s</text>
+<path class="axis" d="M199.5 102 V294"/>
 </svg>
