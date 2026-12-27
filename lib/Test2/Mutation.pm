@@ -397,17 +397,18 @@ It depends on the tests. These are some well-known distributions with their own 
 GitHub Actions measures this after each change. The numbers, and how they are measured, are on
 L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
-A mutant does not take long because the tests do not start again for it. L<Devel::Mutator> shows the difference. It writes each change
-to the file, and runs all tests again, so that each mutant takes as long as the tests, or longer. Here a mutant only
-runs what is left of a test:
+A mutant does not take long because the tests do not start again for it. L<StrykerJS|https://stryker-mutator.io/>, a widely
+used tool for JavaScript, also keeps the tests loaded, and runs only the ones that reach a mutant. L<Devel::Mutator> writes each
+change to the file, and starts all tests again. This is the same small library for dates in Perl and in JavaScript, with the same tests:
 
-                       Tests alone   Test2::Mutation v0.0.1   Devel::Mutator 0.03
-    Try::Tiny 0.32     0.7 s         0.9 s, 15 mutants        8.5 s, 11 mutants
-    HTTP::Date 6.08    0.5 s         1.3 s, 95 mutants        23 s, 50 mutants
+                              Tests alone   Mutants   Noticed   Time
+    Test2::Mutation v0.0.1    0.07 s        157       96%       1.0 s
+    StrykerJS 10.2.0          0.33 s        143       96%       1.7 s
+    Devel::Mutator 0.03       0.07 s        104       97%       15 s
 
-Both do one mutant after the other here, on a machine of GitHub Actions in December 2026. They do not change the same things:
-Devel::Mutator also changes the code outside of subs. One of its mutants of HTTP::Date never ends, and the 10 seconds that it waits
-for this one are not in the table.
+All do one mutant after the other here, on a machine of GitHub Actions in December 2026. The first two change the same 143
+operators in the same way, and Test2::Mutation also changes 14 conditions. StrykerJS has more kinds of changes, which are
+turned off for this. Five of the mutants of Devel::Mutator never end, and the 10 seconds that it waits for each are not in the table.
 
 A module with thousands of lines can take minutes. For a pull request, C<--in-diff> only changes the lines of a diff:
 
