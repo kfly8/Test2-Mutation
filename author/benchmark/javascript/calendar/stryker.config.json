@@ -1,0 +1,9 @@
+{
+  "testRunner": "mocha",
+  "mochaOptions": { "spec": ["test/*.mjs"] },
+  "coverageAnalysis": "perTest",
+  "reporters": ["clear-text"],
+  "clearTextReporter": { "logTests": false, "reportMutants": false },
+  "mutator": { "excludedMutations": ["ArrayDeclaration", "BlockStatement", "ConditionalExpression"] },
+  "mutate": ["src/**/*.mjs"]
+}

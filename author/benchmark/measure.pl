@@ -42,25 +42,26 @@ my $devel_mutator = {
     },
 };
 
+my $stryker_js = {
+    name     => 'StrykerJS',
+    language => 'JavaScript',
+    image    => 'javascript',
+    times    => 5,
+    tests    => 'npx mocha test/*.mjs',
+    version  => 'npx stryker --version',
+    command  => sub ($jobs) { "npx stryker run --concurrency $jobs" },
+    count    => sub ($output) {
+        my ($killed, $timeout, $survived) = $output =~ /^All files\s*\|[^|]+\|[^|]+\|\s*(\d+) \|\s*(\d+) \|\s*(\d+) \|/m or return;
+        return $statuses->($killed, $timeout, $survived);
+    },
+};
+
 # The same functions with the same tests, in the directory of each language. None has a loop: a mutant of one may never
 # end, and most tools then wait for some seconds, which would be nearly all of their time here.
 my @tools = (
     { %$test2_mutation, language => 'Perl', directory => '/calc', tests => 'perl -Ilib t/calc.t' },
     { %$devel_mutator, directory => '/calc', tests => 'perl -Ilib t/calc.t' },
-    {
-        name      => 'StrykerJS',
-        language  => 'JavaScript',
-        image     => 'javascript',
-        directory => '/calc',
-        times     => 5,
-        tests     => 'npx mocha test/*.mjs',
-        version   => 'npx stryker --version',
-        command   => sub ($jobs) { "npx stryker run --concurrency $jobs" },
-        count     => sub ($output) {
-            my ($killed, $timeout, $survived) = $output =~ /^All files \|[^|]+\|[^|]+\|\s*(\d+) \|\s*(\d+) \|\s*(\d+) \|/m or return;
-            return $statuses->($killed, $timeout, $survived);
-        },
-    },
+    { %$stryker_js, directory => '/calc' },
     {
         name      => 'mutmut',
         language  => 'Python',
@@ -117,6 +118,14 @@ my @distributions = map { {
 
 # Of another architecture, which takes too long for the big ones
 my @rewritten = map { { %$devel_mutator, name => "Devel::Mutator, $_", directory => "/modules/$_", tests => 'prove -lr t' } } qw(Try-Tiny-0.32 HTTP-Date-6.08);
+
+# A library that is written in the same way in both languages, with the same tests, loops included. StrykerJS leaves out
+# the kinds of changes that Test2::Mutation does not have, so that both change the same operators.
+my @same_logic = (
+    { %$test2_mutation, name => 'Test2::Mutation, calendar', language => 'Perl', directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
+    { %$stryker_js,     name => 'StrykerJS, calendar',       directory => '/calc/calendar' },
+    { %$devel_mutator,  name => 'Devel::Mutator, calendar',  directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
+);
 
 sub image ($name) { return "test2-mutation-benchmark-$name" }
 
@@ -180,7 +189,7 @@ sub processor {
 
 binmode $_, ":encoding(UTF-8)" for *STDOUT, *STDERR;
 
-my @wanted = grep { index($_->{name}, $only) >= 0 } @tools, @distributions, @rewritten;
+my @wanted = grep { index($_->{name}, $only) >= 0 } @tools, @same_logic, @distributions, @rewritten;
 my %is_needed = map { $_->{image} => 1 } @wanted;
 build($_) for sort keys %is_needed;
 
@@ -191,6 +200,7 @@ my %result = (
     processor => processor(),
     jobs      => JOBS,
     tools         => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @tools],
+    same_logic    => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @same_logic],
     distributions => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @distributions],
     rewritten     => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @rewritten],
 );
