@@ -12,6 +12,7 @@ GetOptions(
     'j|jobs=i'    => \my $jobs,
     'timeout=f'   => \my $timeout,
     'exact'       => \my $exact,
+    'in-diff=s'   => \my $diff,
     'v|verbose'   => \my $verbose,
     'version'     => \my $version,
     'h|help'      => \my $help,
@@ -27,8 +28,14 @@ my $result = eval {
         timeout => $timeout,
         exact   => $exact,
         jobs    => $jobs,
+        (defined $diff ? (in_diff => read_diff($diff)) : ()),
     )->run;
 } or do { print STDERR "test2-mutation: $@"; exit 2 };
+
+if (defined $diff && !$result->{mutants}->@* && !$result->{unused}->@* && !$result->{broken}->@*) {
+    say 'The diff changes nothing that could have a mutant.';
+    exit 0;
+}
 
 my %source;
 for my $mutant ($result->{mutants}->@*) {
@@ -46,6 +53,14 @@ for my $broken ($result->{broken}->@*) {
 
 exit($result->{broken}->@* ? 2 : $result->{unused}->@* || (grep { $_->{status} !~ /\A(?:killed|timeout)\z/ } $result->{mutants}->@*) ? 1 : 0);
 
+sub read_diff ($path) {
+    my $in = \*STDIN;
+    if ($path ne '-') { open $in, '<', $path or die "$path: $!\n" }
+    binmode $in;
+    local $/;
+    return <$in> // die "$path: $!\n";    # such as for a directory. An empty file is ''.
+}
+
 __END__
 
 =encoding utf-8
@@ -61,6 +76,7 @@ test2-mutation - Find what the tests do not notice
     test2-mutation
     test2-mutation lib/Price.pm
     test2-mutation -t t/price.t lib/Price.pm
+    git diff --merge-base main | test2-mutation --in-diff -
 
 =head1 OPTIONS
 
@@ -87,6 +103,19 @@ The same as C<-I blib/lib -I blib/arch>, for a module in XS.
 How many processes run tests at the same time, by default 1. As with C<prove -j>, the tests must not get in the way of
 each other, such as by a file or a port that several of them use. A slow test also runs several times at once. When it
 fails then, it runs again on its own.
+
+=item --in-diff FILE
+
+Changes only the lines that a unified diff adds or changes, for a big module or a pull request. C<-> reads it from the
+standard input:
+
+    git diff --merge-base main | test2-mutation --in-diff -
+
+The files have to be the ones after the change. The paths of the diff start at the current directory, after the C<a/> and
+C<b/> of git. When this is not the top of the repository, C<git diff --relative> writes them so.
+
+This does not find what the change does to the rest of the code, or that a test is gone. Run it without the option now and
+then, too.
 
 =item --timeout SECONDS
 

@@ -9,6 +9,7 @@ require XSLoader;
 XSLoader::load();
 
 my %files;    # what "require" is given => the paths that it may be
+my %lines;    # the ones to change of each path, when it is not all of them
 my %known;    # the mutations that an earlier test file has noticed
 my %number;    # of the mutations, when several processes try them at the same time
 my %seen;     # how often each operator is reached without mutations, and the last subtest that does
@@ -29,6 +30,7 @@ sub import ($class, $configuration = undef) {
         chomp $line;
         my ($key, @values) = split /\t/, $line;
         if    ($key eq 'file')   { push $files{ $values[0] }->@*, $values[1] }
+        elsif ($key eq 'lines')  { my $path = shift @values; $lines{$path} = { map { $_ => 1 } @values } }
         elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
         elsif ($key eq 'seen')    { $seen{ $values[0] } = [@values[1, 2]] }
         elsif ($key eq 'report')  { $report = $values[0] }
@@ -127,6 +129,8 @@ sub _path_of ($loaded) {
     };
 }
 
+sub _is_to_change ($path, $line) { return length $path && (!$lines{$path} || $lines{$path}{$line}) }
+
 sub _inode ($path) { return join ':', (stat $path)[0, 1] }
 
 sub _content ($path) {
@@ -136,7 +140,7 @@ sub _content ($path) {
 }
 
 sub _aim_all ($from, $addresses, $operators) {
-    my %operator_at = map { $_->{address} => $_ } grep { !$_->{unknown} && _path_of($_->{file}) } @$operators;
+    my %operator_at = map { $_->{address} => $_ } grep { !$_->{unknown} && _is_to_change(_path_of($_->{file}), $_->{line}) } @$operators;
 
     open my $out, '>>', $report or die "$report: $!";
     say $out "loaded\t$_" for grep { length } map { _path_of($_) } grep { defined && !ref } values %INC;

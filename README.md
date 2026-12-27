@@ -117,6 +117,12 @@ It depends on the tests. These are some well-known distributions with their own 
 GitHub Actions measures this after each change. The numbers, and how they are measured, are on
 [https://github.com/kfly8/Test2-Mutation/tree/benchmark](https://github.com/kfly8/Test2-Mutation/tree/benchmark).
 
+A module with thousands of lines can take minutes. For a pull request, `--in-diff` only changes the lines of a diff:
+
+```
+git diff --merge-base main | test2-mutation --in-diff -
+```
+
 # LIMITATIONS
 
 - A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
@@ -145,6 +151,7 @@ my $result = Test2::Mutation->new(
     timeout => 5,
     exact   => 0,
     jobs    => 1,
+    in_diff => $diff,               # the content of a unified diff, to change only its lines
 )->run;
 
 $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]

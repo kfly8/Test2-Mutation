@@ -50,6 +50,29 @@ subtest 'options' => sub {
     is [command('docs')], ['', "test2-mutation: No module to change\n", 2], 'no module';
 };
 
+subtest '--in-diff' => sub {
+    my $temporary = File::Temp->newdir;
+    my sub with_diff ($diff) {
+        open my $out, '>', "$temporary/diff" or die $!;
+        print $out $diff;
+        close $out or die $!;
+        my @from_file = command('eg/price', '--in-diff', "$temporary/diff");
+        open my $input, '<&', \*STDIN or die $!;
+        open STDIN, '<', "$temporary/diff" or die $!;
+        my @from_input = command('eg/price', '--in-diff', '-');
+        open STDIN, '<&', $input or die $!;
+        is \@from_input, \@from_file, 'the same from the standard input';
+        return \@from_file;
+    }
+    my ($line) = grep { /if \(/ } split /^/, read_file('eg/price/lib/Price.pm');
+    is with_diff("+++ b/lib/Price.pm\n@@ -5,0 +6 @@\n+$line"), [match qr/^6 mutants: 4 killed, 2 survived\./m, '', 1], 'a line with mutants';
+    is with_diff("+++ b/lib/Price.pm\n@@ -0,0 +1 @@\n+package Price;\n"), ["The diff changes nothing that could have a mutant.\n", '', 0], 'one without';
+    is with_diff(''), ["The diff changes nothing that could have a mutant.\n", '', 0], 'no change';
+    is with_diff("lib/Price.pm\n"), ['', "test2-mutation: not a unified diff\n", 2], 'something else';
+    is [command('eg/price', '--in-diff', 'lib')], ['', "test2-mutation: lib: Is a directory\n", 2], 'a directory';
+    is [command('eg/price', '--in-diff', 'none.diff')], ['', "test2-mutation: none.diff: No such file or directory\n", 2], 'no such file';
+};
+
 # A signal of the terminal gets to all the processes, but one of "kill" only to the command
 subtest 'when it is told to stop' => sub {
     my sub write_file ($path, $content) { open my $out, '>', $path or die "$path: $!"; print $out $content; close $out or die $! }
