@@ -27,12 +27,6 @@ it('grade', () => {
   assert.strictEqual(calc.grade(70), 'C');
   assert.strictEqual(calc.grade(10), 'F');
 });
-it('search', () => {
-  assert.strictEqual(calc.search([1, 3, 5, 7, 9], 7), 3);
-  assert.strictEqual(calc.search([1, 3, 5, 7, 9], 1), 0);
-  assert.strictEqual(calc.search([1, 3, 5, 7, 9], 4), -1);
-  assert.strictEqual(calc.search([], 4), -1);
-});
 it('fizz', () => {
   assert.strictEqual(calc.fizz(15), 'FizzBuzz');
   assert.strictEqual(calc.fizz(9), 'Fizz');
@@ -44,10 +38,4 @@ it('overlaps', () => {
   assert.strictEqual(calc.overlaps(1, 5, 6, 9), 0);
   assert.strictEqual(calc.overlaps(6, 9, 1, 5), 0);
   assert.strictEqual(calc.overlaps(1, 9, 3, 4), 1);
-});
-it('compare', () => {
-  assert.strictEqual(calc.compare([1, 2, 3], [1, 2, 3]), 0);
-  assert.strictEqual(calc.compare([1, 2, 4], [1, 2, 3]), 1);
-  assert.strictEqual(calc.compare([1, 2, 3], [1, 3, 0]), -1);
-  assert.strictEqual(calc.compare([1, 2], [1, 2, 1]), -1);
 });

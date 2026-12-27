@@ -31,13 +31,16 @@ my $distributions = join '', map { row($_->{name}, columns($_)) } $newest->{dist
 my @own     = ('Test2::Mutation', map { $_->{name} } $newest->{distributions}->@*);
 my @earlier = reverse @results;
 splice @earlier, EARLIER if @earlier > EARLIER;
+my %newest  = map { $_->{name} => $_ } $newest->{tools}->@*, $newest->{distributions}->@*;
 my $history = join '', map {
     my $result = $_;
     my %of     = map { $_->{name} => $_ } $result->{tools}->@*, $result->{distributions}->@*;
-    row($result->{date}, commit($result), $result->{processor}, map {
-        my $seconds = $of{$_}{seconds};
-        join ' / ', map { seconds($seconds->{$_}) } 1, $result->{jobs}
-    } @own);
+    # Only what can be compared: with other mutants it was not the same work
+    my @same = map { $of{$_} && $of{$_}{mutants} == $newest{$_}{mutants} ? $of{$_} : undef } @own;
+    !grep({ $_ } @same) ? () : row($result->{date}, commit($result), $result->{processor}, map {
+        my $measured = $_;
+        $measured ? join ' / ', map { seconds($measured->{seconds}{$_}) } 1, $result->{jobs} : '-'
+    } @same);
 } @earlier;
 
 print <<"MARKDOWN";
@@ -46,22 +49,25 @@ print <<"MARKDOWN";
 GitHub Actions writes this page after each change of [Test2::Mutation](@{[ URL ]}). The newest results are of @{[ commit($newest) ]}
 on $newest->{date}, on a machine with this processor: $newest->{processor}.
 
-## The same small library in four languages
+## Well-known distributions from CPAN
 
-![The time for one mutant, by tool](speed.svg)
+![The time for the tests alone, and with all mutants, by distribution](speed.svg)
 
-Eight functions, such as a binary search, and the same tests for them, with a tool for each language. Every tool has its
-own ideas of what to change, so the last column is the one to compare: the time for one mutant, one after the other.
-
-@{[ head('Tool', 'Version', 'Language', '>Noticed', '>Tests alone', '>One at a time', ">$jobs at a time", '>For each mutant') ]}$tools
-"-" is for the tools that cannot do this on their own. The tests take almost no time here, so this is mostly about what a
-tool needs in addition to them.
-
-## Distributions from CPAN
-
-With their own tests, by Test2::Mutation.
+With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 @{[ head('Distribution', '>Noticed', '>Tests alone', '>`-j 1`', ">`-j $jobs`") ]}$distributions
+## Tools of other languages
+
+This is not about which tool is the best. It tells how much time a tool needs in addition to the tests, which take almost
+none here: six functions without a loop, in 25 lines, and the same tests for them in each language. Every tool has its own
+ideas of what to change, so the last column has the time for one mutant, one after the other.
+
+@{[ head('Tool', 'Version', 'Language', '>Noticed', '>Tests alone', '>One at a time', ">$jobs at a time", '>For each mutant') ]}$tools
+"-" is for the tools that cannot do this on their own.
+
+A mutant of a loop may never end. Test2::Mutation and StrykerJS count how often the code runs, and stop it soon. The others
+wait for some seconds, which can be nearly all of their time, but depends on their settings. This is why there are no loops.
+
 ## Earlier results
 
 Of Test2::Mutation, with `-j 1` / `-j $jobs`. The machines are not always the same, so small differences mean nothing.

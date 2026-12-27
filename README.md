@@ -47,14 +47,7 @@ the code a little, and runs the tests again. When none fails, either a test is m
 does not matter.
 
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
-nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works).
-
-<div>
-    <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time that Test2::Mutation and the tools of other languages need for one mutant" width="760"></a></p>
-</div>
-
-After each change, GitHub Actions compares it again with the tools of other languages. All the numbers, and how they are
-measured, are on [https://github.com/kfly8/Test2-Mutation/tree/benchmark](https://github.com/kfly8/Test2-Mutation/tree/benchmark).
+nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works) and ["HOW LONG IT TAKES"](#how-long-it-takes).
 
 The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
 
@@ -112,6 +105,17 @@ forks. As long as `>` and `>=` give the same, there is nothing to try.
 last subtest that reaches it. The parent waits, and goes on without the change.
 
 `docs/design.md` tells more.
+
+# HOW LONG IT TAKES
+
+It depends on the tests. These are some well-known distributions with their own tests:
+
+<div>
+    <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time for the tests alone, and with all mutants, by distribution" width="760"></a></p>
+</div>
+
+GitHub Actions measures this after each change. The numbers, and how they are measured, are on
+[https://github.com/kfly8/Test2-Mutation/tree/benchmark](https://github.com/kfly8/Test2-Mutation/tree/benchmark).
 
 # LIMITATIONS
 
