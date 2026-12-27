@@ -52,7 +52,7 @@ sub read_report ($path) {
         elsif ($kind eq 'error')     { $result{error} //= $values[0] }
         # What follows, up to the outcome, was in another process than the one that tries the mutants
         elsif ($kind eq 'recorder')  { ($result{recorder}, $is_in_recorder) = ($values[0], 1) }
-        elsif ($kind eq 'outcome')   { ($result{outcome}, $result{longest}, $is_in_recorder) = (@values, 0) }
+        elsif ($kind eq 'outcome')   { ($is_in_recorder, @result{qw(outcome longest rest)}) = (0, @values) }
         elsif ($kind eq 'end')       { $is_complete = 1 }
     }
     # Nobody knows in which subtest a process of the test was there

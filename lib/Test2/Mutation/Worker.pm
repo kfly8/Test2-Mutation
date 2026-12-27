@@ -176,7 +176,7 @@ sub _is_worth_it ($rest, $elapsed) {
     my $is_long    = $rest > $quick || defined $most && $rest * $result->{differs}->%* > $most;
     if ($has_failed || $is_long) {
         # What the test does at its end may not take long now
-        _report('outcome', $has_failed ? 'failed' : 'later', $patience);
+        _report('outcome', $has_failed ? 'failed' : 'later', $patience, $rest);
         $is_leaving = 1;
         return 0;
     }

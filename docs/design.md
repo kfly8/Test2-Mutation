@@ -48,8 +48,8 @@ The steps:
 
 With `-j` several test files run at the same time. This does not change what happens in each of them, only the order.
 
-One slow test file may have most of the work. When it starts again for its mutants, it does so in several processes,
-with at least 8 mutants for each. All of them run the whole test, and a mutant is for the first one that gets to it. So
+One slow test file may have most of the work. When it starts again for its mutants, it does so in several processes, if
+these mutants take much longer than the test itself. All of them run the whole test, and a mutant is for the first one that gets to it. So
 nobody has to know before how long each mutant takes. It is as if the test ran several times at once: a parent that went
 on while its mutants are running would change files, or remove them, under their eyes.
 
@@ -60,8 +60,8 @@ mutant: whether it was taken, and whether it was noticed. A mutant that any test
   a port of which there is only one.
 - When that fails as well, the test cannot be used, and its row of what was noticed is cleared. Another test may have
   left a mutant out because of that. Those tests start once more, for these mutants.
-- With `-j` a test is also a slow one when all its mutants would take more than a second. In the first round every
-  test has only one process.
+- With `-j` a test is also a slow one when its mutants would take more than 3 seconds, as in the first round every test
+  has only one process.
 
 ## In the child that records
 

@@ -15,9 +15,9 @@ our $VERSION = "v0.0.1";
 use constant QUICK => 0.1;
 
 # With several jobs, how long all of them take at most, when each needs the rest of the test. More are better shared.
-use constant MOST => 1;
+use constant MOST => 3;
 
-# So many mutants are worth another process that runs the whole test
+# Another process is worth it when its mutants need this many times as long as the whole test, which it runs as well
 use constant ENOUGH => 8;
 
 sub new ($class, %options) {
@@ -133,16 +133,19 @@ sub run ($self) {
     # there is enough to do, several processes run the same test, and each mutant is for the first one that gets to it.
     my @ids   = sort keys %{ { map { $_->{mutants}->%* } values %recorded } };
     my $marks = @ids && Test2::Mutation::Marks->new("$directory/marks", [sort keys %recorded], \@ids);
-    my (%tried, %left, %has_run, %is_alone);
+    my (%tried, %has_run, %is_alone);
+    my %left = map { $_ => {} } keys %recorded;    # to another process, or as it was known before
     my $forgotten = 0;
     my $plan;
     $plan = sub ($test) {
         my $recorded = $recorded{$test};
         my %is_done  = map { $_ => 1 } $known->(), keys $tried{$test}->%*;
-        my @to_try   = grep { !$is_done{$_} } keys %{ { $recorded->{differs}->%*, ($left{$test} // {})->%* } };
+        my @to_try   = grep { !$is_done{$_} } keys %{ $has_run{$test} ? $left{$test} : $recorded->{differs} };
         if (!@to_try) { $add->($test, $recorded) if !$has_run{$test}; return }
 
-        my $shares        = $is_alone{$test} ? 1 : min($self->{jobs}, 1 + int(@to_try / ENOUGH));
+        my ($seconds)     = $times{$test}->@*;
+        my $rest          = $recorded->{rest} // $seconds;
+        my $shares        = $is_alone{$test} || !$seconds ? 1 : min($self->{jobs}, 1 + int(@to_try * $rest / $seconds / ENOUGH));
         my $running       = $shares;
         my $seen          = $self->{exact} ? {} : $recorded->{seen};
         my @configuration = (
@@ -172,7 +175,12 @@ sub run ($self) {
             else             { $drop->($test); $give_up->($test, @failure); delete $recorded{$test} }
         };
         $marks->free($test, keys $tried{$test}->%*);
-        $pool->add_next(sub { return $watched->($test, [@configuration, map { ['known', $_] } $known->()], $done) }) for 1 .. $shares;
+        my $start = sub {
+            my @known = $known->();
+            $left{$test}{$_} = 1 for grep { $recorded->{differs}{$_} } @known;
+            return $watched->($test, [@configuration, map { ['known', $_] } @known], $done);
+        };
+        $pool->add_next($start) for 1 .. $shares;
         return;
     };
     # Once more when a run was of no use, as the other tests may have left a mutant to it
