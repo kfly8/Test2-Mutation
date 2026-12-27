@@ -160,7 +160,7 @@ sub run ($self) {
             @failure = ($run->{status} ? $is_failing : $result->{error}, _read_file($run->{output})) if $run->{status} || $result->{error};
             return if --$running;
             if (!@failure) {
-                $has_run{$test} = 1;
+                $drop->($test) if !$has_run{$test}++;    # it may have counted without a run, when all was known
                 for my $result (@results) {
                     $add->($test, $result);
                     $tried{$test}{$_} = 1 for keys $result->{tried}->%*;
