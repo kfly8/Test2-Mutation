@@ -8,11 +8,12 @@ use File::Spec ();
 use File::Temp ();
 use POSIX ();
 use Time::HiRes ();
+use Test2::Mutation::Report qw(STATUSES rank_of read_report);
 
 our $VERSION = "v0.0.1";
 
-my @STATUSES = ('killed', 'timeout', 'survived', 'not tried', 'not reached');
-my %RANK     = map { $STATUSES[-1 - $_] => $_ } 0 .. $#STATUSES;
+# How long a mutant takes at most, in seconds of the CPU, to be tried before the other tests are known
+use constant QUICK => 0.1;
 
 sub new ($class, %options) {
     my $self = bless {
@@ -49,53 +50,82 @@ sub run ($self) {
     my $directory = File::Temp->newdir;
     my %name_of   = map { $_ => $self->_name_of($_) } $self->{files}->@*;
     my @files     = map { ['file', $name_of{$_}, $_] } sort keys %name_of;
+    my $output    = "$directory/output";
     my (%mutants, @broken, %is_loaded);
 
     my $run = sub ($test, @configuration) {
-        my ($configuration, $report, $output) = map { "$directory/$_" } qw(configuration report output);
+        my ($configuration, $report) = map { "$directory/$_" } qw(configuration report);
         unlink $report;
         _write_file($configuration, map { join("\t", @$_) . "\n" } ['report', $report], @files, @configuration);
         my ($status, $seconds) = $self->_run_test($test, $output, "-MTest2::Mutation::Worker=$configuration");
-        my $result = _read_report($report);
+        my $result = read_report($report);
         $is_loaded{$_} = 1 for $result->{loaded}->@*;
-        # Often as a mutant has changed what the test needs, such as a file
-        my $reason = $status ? 'it fails when Test2::Mutation watches it' : $result->{error} // return $result, $seconds;
-        my $text   = _read_file($output);
-        if ($status && @configuration == 1 && ($self->_run_test($test, $output))[0]) {
-            ($reason, $text) = ('it fails without any mutation', _read_file($output));
-        }
-        push @broken, { test => $test, reason => $reason, output => $text };
-        return;
+        # Only when the process that waits for it was killed
+        kill KILL => -$result->{recorder} if $result->{recorder} && !$result->{outcome};
+        return $result, $status, $seconds;
     };
-
-    # First without a mutation. This tells which mutations make a difference in which test, and how long
-    # is too long. It also lets the quickest ones begin.
-    my (%recorded, %seconds);
-    for my $test ($self->{tests}->@*) {
-        my ($result, $seconds) = $run->($test, ['record']) or next;
-        $recorded{$test} = $result;
-        $seconds{$test}  = $seconds;
-    }
-
-    for my $test (sort { $seconds{$a} <=> $seconds{$b} || $a cmp $b } keys %recorded) {
-        my $recorded = $recorded{$test};
-        my $result   = $recorded;
-        my @known    = grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants;
-        my %is_known = map { $_ => 1 } @known;
-        if (grep { !$is_known{$_} } keys $recorded->{differs}->%*) {
-            my $cpu = 1000 * (0.3 + 3 * $seconds{$test});
-            ($result) = $run->(
-                $test,
-                ['limits', int $cpu, int(1000 * $self->{timeout} + $cpu)],
-                (map { ['known', $_] } @known),
-                (map { ['seen', $_, $recorded->{seen}{$_}->@*] } $self->{exact} ? () : sort keys $recorded->{seen}->%*),
-            ) or next;
-        }
+    my $known = sub { grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants };
+    my $add   = sub ($test, $result) {
         for my $id (keys $result->{mutants}->%*) {
             my $mutant = $mutants{$id} //= $result->{mutants}{$id};
             my $status = $result->{status}{$id};
-            $mutant->@{qw(status test)} = ($status, $test) if $RANK{$status} > $RANK{ $mutant->{status} };
+            $mutant->@{qw(status test)} = ($status, $test) if rank_of($status) > rank_of($mutant->{status});
         }
+    };
+    my $give_up = sub ($test, $reason) {
+        push @broken, my $broken = { test => $test, reason => $reason, output => _read_file($output) };
+        return $broken;
+    };
+    # Often as a mutant has changed what the test needs, such as a file
+    my $is_failing = 'it fails when Test2::Mutation watches it';
+
+    # A quick test gets its mutants at once. A slow one is only recorded: this tells which mutations make a
+    # difference there, and how long is too long.
+    my (%recorded, %seconds);
+    for my $test ($self->{tests}->@*) {
+        my ($result, $status, $seconds) = $run->(
+            $test,
+            ['timeout', $self->{timeout}],
+            ['split', QUICK],
+            ($self->{exact} ? ['exact'] : ()),
+            (map { ['known', $_] } $known->()),
+        );
+        # Without a recorder there was no mutant to start
+        my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : 'tried');
+        $outcome = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($status || $result->{error});
+        if ($outcome eq 'failed') {
+            # The test may not like to go on in another process
+            ($result, $status, $seconds) = $run->($test, ['record']);
+            $outcome = 'recorded';
+        }
+        elsif ($outcome eq 'later') { $status = 0 }    # it was left in the middle
+
+        if ($status) {
+            my $broken = $give_up->($test, $is_failing);
+            $broken->@{qw(reason output)} = ('it fails without any mutation', _read_file($output)) if ($self->_run_test($test, $output))[0];
+        }
+        elsif ($result->{error})    { $give_up->($test, $result->{error}) }
+        elsif ($outcome eq 'tried') { $add->($test, $result) }
+        else                        { ($recorded{$test}, $seconds{$test}) = ($result, $seconds) }
+    }
+
+    # The quickest go first, as a mutant that one of them notices is not tried again
+    for my $test (sort { $seconds{$a} <=> $seconds{$b} || $a cmp $b } keys %recorded) {
+        my $result   = $recorded{$test};
+        my @known    = $known->();
+        my %is_known = map { $_ => 1 } @known;
+        if (grep { !$is_known{$_} } keys $result->{differs}->%*) {
+            my $seen = $self->{exact} ? {} : $result->{seen};
+            ($result, my $status) = $run->(
+                $test,
+                ['timeout', $self->{timeout}],
+                ['seconds', $seconds{$test}],
+                (map { ['known', $_] } @known),
+                (map { ['seen', $_, $seen->{$_}->@*] } sort keys %$seen),
+            );
+            if ($status || $result->{error}) { $give_up->($test, $status ? $is_failing : $result->{error}); next }
+        }
+        $add->($test, $result);
     }
 
     my @sorted = sort { $a->{path} cmp $b->{path} || $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} || $a->{order} <=> $b->{order} } values %mutants;
@@ -168,52 +198,6 @@ sub _write_file ($path, @lines) {
     close $out or die "$path: $!";
 }
 
-# What the worker has written
-sub _read_report ($report) {
-    my %result = (loaded => [], mutants => {}, status => {}, seen => {}, differs => {});
-    my (%ids_of, %tried, %is_blocked, %is_reached, %is_elsewhere, %is_different, $is_complete);
-    # None when the test did not load any of the files
-    for my $line (split /\n/, _read_file($report)) {
-        my ($kind, @values) = split /\t/, $line;
-        if ($kind eq 'mutation') {
-            my ($point, $choice, $id, $path, $line_number, $column, $text, $replacement) = @values;
-            $ids_of{$point}[$choice] = $id;
-            $result{mutants}{$id} //= {
-                path => $path, line => $line_number, column => $column, order => $choice,
-                text => $text, replacement => $replacement, status => 'not reached',
-            };
-        }
-        elsif ($kind eq 'status') {
-            my $id = $ids_of{ $values[0] }[ $values[1] ];
-            # Several times when the test loads the file again
-            $tried{$id} = $values[2] if !$tried{$id} || $RANK{ $values[2] } > $RANK{ $tried{$id} };
-        }
-        elsif ($kind eq 'seen') {
-            my ($point, $visits, $last_subtest, @is_different) = @values;
-            my @ids = $ids_of{$point}->@*;
-            $is_different{$_} = 1 for @ids[grep { $is_different[$_] } 0 .. $#ids];
-            my $seen = $result{seen}{ join ':', $result{mutants}{ $ids[0] }->@{qw(path line column)} } //= [0, 0];
-            $seen->[0] = $visits       if $visits > $seen->[0];
-            $seen->[1] = $last_subtest if $last_subtest < 0 || $seen->[1] >= 0 && $last_subtest > $seen->[1];
-        }
-        elsif ($kind eq 'blocked')   { $is_blocked{ $ids_of{ $values[0] }[ $values[1] ] } = 1 }
-        elsif ($kind eq 'reached')   { $is_reached{$_}   = 1 for $ids_of{ $values[0] }->@* }
-        elsif ($kind eq 'elsewhere') { $is_elsewhere{$_} = 1 for $ids_of{ $values[0] }->@* }
-        elsif ($kind eq 'loaded')    { push $result{loaded}->@*, $values[0] }
-        elsif ($kind eq 'error')     { $result{error} //= $values[0] }
-        elsif ($kind eq 'end')       { $is_complete = 1 }
-    }
-    # Nobody knows in which subtest a process of the test was there
-    $result{seen}{ join ':', $result{mutants}{$_}->@{qw(path line column)} }[1] = -1 for keys %is_elsewhere;
-    # A test that ends by itself, such as with POSIX::_exit, does not tell what it has seen
-    $result{differs} = $is_complete ? \%is_different : \%is_reached;
-    # A mutant that is reached and not tried would have done the same, unless something was in the way
-    for my $id (keys $result{mutants}->%*) {
-        $result{status}{$id} = $tried{$id} // ($is_blocked{$id} ? 'not tried' : $is_reached{$id} ? 'survived' : $is_elsewhere{$id} ? 'not tried' : 'not reached');
-    }
-    return \%result;
-}
-
 sub format_mutant ($class, $mutant, $source_line) {
     my $before = substr $source_line, 0, $mutant->{column};
     my $marker = ($before =~ s/[^\t]/ /gr) . '^' x length $mutant->{text};
@@ -227,7 +211,7 @@ sub format_summary ($class, $mutants) {
     $count{ $_->{status} }++ for @$mutants;
     my $noticed = ($count{killed} // 0) + ($count{timeout} // 0);
     return sprintf "%d mutants: %s. The tests notice %s.\n", scalar @$mutants,
-        join(', ', map { "$count{$_} $_" } grep { $count{$_} } @STATUSES) || 'none',
+        join(', ', map { "$count{$_} $_" } grep { $count{$_} } STATUSES) || 'none',
         @$mutants ? sprintf('%.0f%%', 100 * $noticed / @$mutants) : 'nothing';
 }
 

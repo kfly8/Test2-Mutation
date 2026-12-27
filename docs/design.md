@@ -10,8 +10,12 @@ So a mutant here is not a file. It is a process, forked from the test at the las
 
 ## A run
 
-`Test2::Mutation` runs each test file with `-MTest2::Mutation::Worker`, without any change first. A test that
-fails is left out. This run records for each operator:
+`Test2::Mutation` runs each test file with `-MTest2::Mutation::Worker`. Up to the first change that makes a
+difference, there is only the test. There the process forks. The child goes on without any change, up to the end of the
+test, while the parent waits. Then the parent tries the mutants, from the same place. So perl starts, and compiles the
+modules, only once.
+
+A test that fails in the child is left out, once it has also failed on its own. The child records for each operator:
 
 - whether a change would make a difference. When there is nothing left to try, the test does not run again.
 - how often it is reached. A mutant that gets there 100 times as often, and 100000 times more, is taken for a loop
@@ -21,10 +25,13 @@ fails is left out. This run records for each operator:
   run the test cases that cover a line. It is wrong when a subtest leaves something behind that another one looks at,
   so there is `--exact`.
 
-The time it takes tells how long a mutant may compute. The quickest tests go first, as a mutant that one of them
-notices is not tried again.
+The time it takes tells how long a mutant may compute.
 
-Then the tests run again, with mutants:
+A mutant that one test notices is not tried again, so it is better when a quick one does. When the child has needed more
+than 0.1 seconds, the parent does not try anything. After all the other tests, the slow ones start a second time for
+what is left, the quickest first.
+
+The steps:
 
 1. The `require__before` hook of Perl 5.38 notices when the test loads one of the files. Meanwhile
    `B::SourceMap` records the operators, and `PL_peepp` shows each sub that is compiled.
@@ -32,10 +39,18 @@ Then the tests run again, with mutants:
    does. Once the file is loaded, the points and the operators are put together by the address of the op, and
    `Test2::Mutation::Mutators` tells what to try.
 3. When `pp_point` runs, it looks whether a change makes a difference with these operands. If so it
-   forks. The child changes `op_type` and `op_ppaddr`, and goes on. The parent waits, and writes the
-   result to a file.
+   forks, once more after the one that records. The child changes `op_type` and `op_ppaddr`, and goes on. The parent
+   waits, and writes the result to a file.
 4. When there is nothing left to try, `op_ppaddr` is the one of the op again. The rest of the test runs at
    full speed.
+
+## In the child that records
+
+- It is not the process that the test has started in, but it should do the same. So Test2 sees the number of the parent
+  there, as in a mutant, and it gets a copy of the files of `Test2::IPC`.
+- A test may still notice. When it fails there, or does not end within 30 seconds, or a signal arrives at the parent that
+  was meant for the child, the test starts again and is recorded without a second process.
+- It ends as the test does, with the destructors.
 
 ## In a mutant
 
@@ -74,6 +89,8 @@ Then the tests run again, with mutants:
 - `t/03_random.t` makes expressions at random, and computes for each mutant whether the test can notice.
 - `t/04_situations.t` has what may go wrong with processes, files, signals and modules loaded late.
 - `t/06_less_work.t` has what is left out to be quick, and what `--exact` finds then.
+- `t/07_one_start.t` counts how often perl starts. Without that, starting again would hide what goes wrong in the
+  child that records.
 - `author/compare.pl` does the same as the first one for any distribution.
 
 ## Not done yet

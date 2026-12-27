@@ -3,36 +3,51 @@ use v5.38;
 
 use B::SourceMap;
 use Test2::Mutation::Mutators qw(mutations_of);
+use Test2::Mutation::Report qw(read_report);
 require XSLoader;
 
 XSLoader::load();
 
 my %files;    # what "require" is given => the paths that it may be
 my %known;    # the mutations that an earlier test file has noticed
-my %seen;     # what the run without mutations has seen at each operator
-my $is_recording = 0;
+my %seen;     # how often each operator is reached without mutations, and the last subtest that does
+my @places;    # of the points, for %seen
 my $report;
+my $timeout = 0;
+my $quick;     # how long the rest of the test may take, to try the mutants now
+my $is_exact = 0;
+my $is_leaving = 0;
 my $mutant = 0;    # its process
 
 # perl -MTest2::Mutation::Worker=CONFIGURATION test.t
 sub import ($class, $configuration = undef) {
     return if !defined $configuration;
-    my ($cpu, $wall);
+    my ($seconds, $is_recording);
     open my $in, '<', $configuration or die "$configuration: $!";
     while (my $line = <$in>) {
         chomp $line;
         my ($key, @values) = split /\t/, $line;
         if    ($key eq 'file')   { push $files{ $values[0] }->@*, $values[1] }
         elsif ($key eq 'known')  { $known{ $values[0] } = 1 }
-        elsif ($key eq 'limits') { ($cpu, $wall) = @values }
-        elsif ($key eq 'seen')   { $seen{ $values[0] } = [@values[1, 2]] }
-        elsif ($key eq 'report') { $report = $values[0] }
-        elsif ($key eq 'record') { $is_recording = 1 }
+        elsif ($key eq 'seen')    { $seen{ $values[0] } = [@values[1, 2]] }
+        elsif ($key eq 'report')  { $report = $values[0] }
+        elsif ($key eq 'timeout') { $timeout = $values[0] }
+        elsif ($key eq 'exact')   { $is_exact = 1 }
+        # One of these. The last one tells how long the test takes without mutations.
+        elsif ($key eq 'record')  { $is_recording = 1 }
+        elsif ($key eq 'split')   { $is_recording = 1; $quick = $values[0] }
+        elsif ($key eq 'seconds') { $seconds = $values[0] }
     }
     close $in;
-    _setup($report, $cpu // 0, $wall // 0, $is_recording);
+    _setup($report, $is_recording // 0, defined $quick);
+    _limit_mutants($seconds) if defined $seconds;
     _watch_subtests() if $INC{'Test2/API.pm'};
     _watch_require();
+}
+
+sub _limit_mutants ($seconds) {
+    my $cpu = 0.3 + 3 * $seconds;
+    _set_limits(1000 * $cpu, 1000 * ($timeout + $cpu));
 }
 
 # The test loads the modules itself, when it wants to, so that nothing changes for it
@@ -124,10 +139,38 @@ sub _aim_all ($from, $addresses, $operators) {
         }
         next if !@names;
         _aim($from + $index, @names);
-        my $seen = $seen{ join ':', _path_of($operator->{file}), $operator->@{qw(line column)} };
-        _expect($from + $index, @$seen) if $seen;
+        $places[ $from + $index ] = my $place = join ':', _path_of($operator->{file}), $operator->@{qw(line column)};
+        _expect($from + $index, $seen{$place}->@*) if $seen{$place};
     }
     close $out or die "$report: $!";
+}
+
+# ---- Around the first mutant ----
+
+# In the child, which goes on without mutations. It ends as the test does.
+sub _in_recorder {
+    open my $out, '>>', $report or die "$report: $!";
+    say $out "recorder\t$$";
+    close $out;
+    _copy_ipc();
+}
+
+# In the parent, once that has ended. Returns whether to go on, with mutants.
+sub _is_worth_it ($has_passed) {
+    my ($user, $system, $rest_user, $rest_system) = times;
+    my $rest    = $rest_user + $rest_system;
+    my $result  = $has_passed ? read_report($report) : {};
+    my $outcome = !$has_passed || $result->{error} ? 'failed' : $rest > $quick ? 'later' : 'tried';
+    open my $out, '>>', $report or die "$report: $!";
+    say $out "outcome\t$outcome";
+    close $out;
+    $is_leaving = $outcome ne 'tried';
+    return 0 if $is_leaving;
+
+    _limit_mutants($user + $system + $rest);
+    %seen = $result->{seen}->%* if !$is_exact;
+    _expect($_, ($seen{ $places[$_] // '' } // [-1, -1])->@*) for 0 .. $#places;
+    return 1;
 }
 
 # ---- In a mutant ----
@@ -136,9 +179,8 @@ sub _in_mutant {
     $mutant = $$;
     _silence();
     return if !$INC{'Test2/API.pm'};
-    my @hubs = Test2::API::test2_stack()->all;
-    _copy_ipc_files($_) for values %{ { map { $_ => $_ } grep { defined } map { $_->ipc } @hubs } };
-    for my $hub (@hubs) {
+    _copy_ipc();
+    for my $hub (Test2::API::test2_stack()->all) {
         next if $hub->isa('Test2::Hub::Interceptor');
         $hub->format(undef);
         # The first failure is enough, also in a process that the mutant starts
@@ -148,10 +190,15 @@ sub _in_mutant {
 
 # The processes of a test tell each other what has happened through a directory. The parent still needs its
 # files. The copy is removed with the report.
+sub _copy_ipc () {
+    return if !$INC{'Test2/API.pm'};
+    _copy_ipc_files($_) for values %{ { map { $_ => $_ } grep { defined } map { $_->ipc } Test2::API::test2_stack()->all } };
+}
+
 sub _copy_ipc_files ($driver) {
     return if !$driver->isa('Test2::IPC::Driver::Files');
     state $count = 0;
-    my $copy = "$report.ipc-$mutant-" . $count++;
+    my $copy = "$report.ipc-$$-" . $count++;
     mkdir $copy or die "$copy: $!";
     for my $path (glob quotemeta($driver->tempdir) . '/*') {
         open my $out, '>:raw', $copy . $path =~ s{.*(?=/)}{}sr or die "$copy: $!";
@@ -172,12 +219,12 @@ END {
         my $is_complete = $hub && $hub->no_ending || defined $plan && ($plan !~ /\A[0-9]+\z/ || $plan == $hub->count);
         _end(!$? && $is_complete);
     }
-    elsif (defined $report && _is_parent() && -e $report) {
+    elsif (defined $report && _is_parent() && -e $report && !$is_leaving) {
         if (!$INC{'Test2/API.pm'} || !Test2::API::test2_stack()->all) {
             open my $out, '>>', $report;
             say $out "error\tit does not use Test2 or Test::More, so its failures cannot be seen";
         }
-        elsif ($is_recording) { _record() }
+        elsif (_is_recording()) { _record() }
     }
 }
 

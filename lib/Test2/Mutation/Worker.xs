@@ -21,7 +21,7 @@
 #  error "Test2::Mutation does not support a Perl built with PERL_RC_STACK"
 #endif
 
-enum { MAX_CHOICES = 3, KEPT_FDS = 1024, ENOUGH_VISITS = 100000 };
+enum { MAX_CHOICES = 3, KEPT_FDS = 1024, ENOUGH_VISITS = 100000, RECORDER_LIMIT = 30000 };
 
 /* What a mutation does. Otherwise it is the type of another op. */
 enum { NEGATE = -1, NEVER = -2 };
@@ -39,11 +39,11 @@ typedef struct {
     bool reached;
     int  count;                     /* of choices, 0 as long as they are not known */
     /* Of a run without mutations: how often it is reached, and the last subtest that does. It is UNKNOWN
-     * when it is also reached outside of the subtests. While recording, a choice that makes a difference
-     * is "done". */
+     * when it is also reached outside of the subtests. */
     IV   visits;
     int  last_subtest;
-    struct { int what; bool done, blocked; } choices[MAX_CHOICES];
+    /* "matters" once it has made a difference in a run without mutations */
+    struct { int what; bool done, blocked, matters; } choices[MAX_CHOICES];
 } point_t;
 
 static point_t *points;
@@ -51,13 +51,15 @@ static Size_t   point_count, point_room;
 static UV      *slots;              /* from the address of an op to the last point there, plus 1 */
 static UV       slot_count;
 static bool     collecting;
-static pid_t    parent;             /* the process of the test file */
+static pid_t    parent;             /* the process of the test file, which the mutants start from */
+static pid_t    original;           /* the one that the test has started in */
 static bool     is_mutant;
 static int      current;            /* in a mutant: what it does */
 static int      verdict_end = -1;   /* in a mutant: where it tells what the tests say */
 static volatile sig_atomic_t running, stopped_by;   /* the mutant that the parent waits for */
 static bool is_stopping;
-static bool is_recording;           /* the run without mutations */
+static bool is_recording;           /* what happens without mutations */
+static bool can_split;              /* the first mutant may start from here, see split() */
 static int  subtest;                /* how many there were, without the ones inside of others */
 static bool is_in_subtest;
 static IV   visits_left;            /* in a mutant: until it is taken for endless, or UNKNOWN */
@@ -199,9 +201,9 @@ static OP *pp_mutated(pTHX) {
 }
 
 /* Test2 compares $$ with the process that a subtest, a hub or itself has started in, and gives up when
- * it is another one. It has to take the mutant for its parent. All the others need the real one: they
+ * it is another one. It has to take the mutant, or the recorder, for its parent. All the others need the real one: they
  * may send a signal to it, or leave alone what the parent will remove. */
-static pid_t  mutant;
+static pid_t  disguised;
 static MGVTBL process_number;
 
 static GV *process_number_gv;
@@ -234,7 +236,7 @@ static bool is_comparing_processes(pTHX) {
 
 static int get_process_number(pTHX_ SV *sv, MAGIC *mg) {
     const int result = PL_magic_vtables[want_vtbl_sv].svt_get(aTHX_ sv, mg);
-    if (getpid() == mutant && is_comparing_processes(aTHX)) sv_setiv(sv, (IV)parent);
+    if (getpid() == disguised && is_comparing_processes(aTHX)) sv_setiv(sv, (IV)original);
     return result;
 }
 
@@ -243,16 +245,31 @@ static void hide_process(pTHX) {
     process_number_gv = gv_fetchpvs("$", GV_ADD, SVt_PV);
     magic = mg_find(GvSV(process_number_gv), PERL_MAGIC_sv);
     if (!magic) croak("Test2::Mutation: $$ is not magical");
-    mutant = getpid();
+    disguised = getpid();
     process_number = PL_magic_vtables[want_vtbl_sv];
     process_number.svt_get = get_process_number;
     magic->mg_virtual = &process_number;
 }
 
+/* Calls a function of Worker.pm between two ops */
+static bool call_worker(pTHX_ const char *name, bool argument) {
+    bool result;
+    OP *op = PL_op;
+    dSP;
+    ENTER; SAVETMPS;
+    PUSHSTACKi(PERLSI_REQUIRE);
+    PUSHMARK(SP); mXPUSHs(boolSV(argument)); PUTBACK;
+    call_pv(name, G_SCALAR);
+    SPAGAIN; result = SvTRUEx(POPs); PUTBACK;
+    POPSTACK;
+    FREETMPS; LEAVE;
+    PL_op = op;
+    return result;
+}
+
 static void become_mutant(pTHX_ const point_t *point, int what) {
     struct itimerval limit;
     OP *op = point->op;
-    dSP;
     visits_left  = point->visits == UNKNOWN ? UNKNOWN : ENOUGH_VISITS + 100 * point->visits;
     last_subtest = point->last_subtest;
     is_mutant = TRUE;
@@ -262,14 +279,8 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     setitimer(ITIMER_VIRTUAL, &limit, NULL); /* not the clock of alarm, which the tests may use */
 
     hide_process(aTHX);
-    ENTER; SAVETMPS;
-    PUSHSTACKi(PERLSI_REQUIRE);
-    PUSHMARK(SP); PUTBACK;
-    call_pv("Test2::Mutation::Worker::_in_mutant", G_VOID | G_DISCARD | G_NOARGS);
-    SPAGAIN; POPSTACK;
-    FREETMPS; LEAVE;
+    call_worker(aTHX_ "Test2::Mutation::Worker::_in_mutant", TRUE);
 
-    PL_op = op;
     if (what >= 0) op->op_type = what;
     op->op_ppaddr = pp_mutated;
 }
@@ -336,69 +347,65 @@ static bool has_children(void) {
     return result;
 }
 
-/* Returns TRUE in the child */
-static bool try_mutation(pTHX_ point_t *point, int choice) {
-    const Size_t index = point - points;
+/* What a child would change, or have changed, for its parent */
+typedef struct {
+    int ends[2];                        /* the pipe between them */
     off_t places[KEPT_FDS];
-    static const int stops[] = { SIGINT, SIGTERM, SIGHUP };
-    struct sigaction kept, kept_stops[C_ARRAY_LENGTH(stops)], normal, stop;
-    struct itimerval alarm, no_alarm;
-    sigset_t stop_mask, kept_mask;
-    int ends[2], fd, i;
-    pid_t child;
-    dSAVE_ERRNO;
+    struct sigaction child, stops[3];
+    struct itimerval alarm;
+    sigset_t mask;
+} kept_t;
 
-    point->choices[choice].done = TRUE;
+static const int stops[] = { SIGINT, SIGTERM, SIGHUP };
+
+/* Returns what fork does */
+static pid_t start_child(pTHX_ kept_t *kept) {
+    struct sigaction normal, stop;
+    struct itimerval no_alarm;
+    sigset_t stop_mask;
+    int fd, i;
+    pid_t child;
+
     PERL_FLUSHALL_FOR_CHILD;
+    if (pipe(kept->ends) != 0) { report("error\tpipe: %s\n", strerror(errno)); return -1; }
+    fcntl(kept->ends[0], F_SETFL, O_NONBLOCK);
+    fcntl(kept->ends[0], F_SETFD, FD_CLOEXEC); fcntl(kept->ends[1], F_SETFD, FD_CLOEXEC);
     /* The child shares the position of the open files, and may read them */
-    for (fd = 0; fd < KEPT_FDS; fd++) places[fd] = lseek(fd, 0, SEEK_CUR);
+    for (fd = 0; fd < KEPT_FDS; fd++) kept->places[fd] = lseek(fd, 0, SEEK_CUR);
+    /* A child does not get the alarm of the test, and the parent does not want it while it waits */
+    Zero(&no_alarm, 1, struct itimerval);
+    setitimer(ITIMER_REAL, &no_alarm, &kept->alarm);
     /* The test may have its own idea of what to do when a child ends */
     Zero(&normal, 1, struct sigaction);
     normal.sa_handler = SIG_DFL; sigemptyset(&normal.sa_mask);
-    if (pipe(ends) != 0) { report("error\tpipe: %s\n", strerror(errno)); return FALSE; }
-    fcntl(ends[0], F_SETFL, O_NONBLOCK);
-    fcntl(ends[0], F_SETFD, FD_CLOEXEC); fcntl(ends[1], F_SETFD, FD_CLOEXEC);
-    /* A child does not get the alarm of the test, and the parent does not want it while it waits */
-    Zero(&no_alarm, 1, struct itimerval);
-    setitimer(ITIMER_REAL, &no_alarm, &alarm);
+    sigaction(SIGCHLD, &normal, &kept->child);
     Zero(&stop, 1, struct sigaction);
     stop.sa_handler = on_stop; sigemptyset(&stop.sa_mask);
-    sigaction(SIGCHLD, &normal, &kept);
     sigemptyset(&stop_mask);
-    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) { sigaction(stops[i], &stop, &kept_stops[i]); sigaddset(&stop_mask, stops[i]); }
+    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) { sigaction(stops[i], &stop, &kept->stops[i]); sigaddset(&stop_mask, stops[i]); }
     /* The test may have blocked them */
-    sigprocmask(SIG_UNBLOCK, &stop_mask, &kept_mask);
+    sigprocmask(SIG_UNBLOCK, &stop_mask, &kept->mask);
 
     child = fork();
-    if (child == 0) {
-        setpgid(0, 0);
-        close(ends[0]);
-        verdict_end = ends[1];
-        setitimer(ITIMER_REAL, &alarm, NULL);
-        sigaction(SIGCHLD, &kept, NULL);
-        for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
-        sigprocmask(SIG_SETMASK, &kept_mask, NULL);
-        RESTORE_ERRNO;
-        become_mutant(aTHX_ point, point->choices[choice].what);
-        RESTORE_ERRNO;
-        return TRUE;
-    }
-    close(ends[1]);
-    if (child < 0) report("error\tfork: %s\n", strerror(errno));
-    else {
-        const char *status;
-        setpgid(child, child); /* whoever is first */
-        running = child;
-        status = result_of(child, ends[0]);
+    if (child == 0) setpgid(0, 0);
+    else if (child > 0) { setpgid(child, child); running = child; } /* whoever is first */
+    else report("error\tfork: %s\n", strerror(errno));
+    close(kept->ends[child == 0 ? 0 : 1]);
+    return child;
+}
+
+/* In the child, and in the parent once that has ended */
+static void put_back(const kept_t *kept, bool is_child) {
+    int fd, i;
+    if (!is_child) {
         running = 0;
-        if (!stopped_by) report("status\t%d.%" UVuf "\t%d\t%s\n", (int)point->owner, (UV)index, choice, status);
-        for (fd = 0; fd < KEPT_FDS; fd++) if (fd != ends[0] && places[fd] >= 0) lseek(fd, places[fd], SEEK_SET);
+        for (fd = 0; fd < KEPT_FDS; fd++) if (fd != kept->ends[0] && kept->places[fd] >= 0) lseek(fd, kept->places[fd], SEEK_SET);
+        close(kept->ends[0]);
     }
-    close(ends[0]);
-    sigaction(SIGCHLD, &kept, NULL);
-    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept_stops[i], NULL);
-    sigprocmask(SIG_SETMASK, &kept_mask, NULL);
-    setitimer(ITIMER_REAL, &alarm, NULL);
+    sigaction(SIGCHLD, &kept->child, NULL);
+    for (i = 0; i < (int)C_ARRAY_LENGTH(stops); i++) sigaction(stops[i], &kept->stops[i], NULL);
+    sigprocmask(SIG_SETMASK, &kept->mask, NULL);
+    setitimer(ITIMER_REAL, &kept->alarm, NULL);
     if (stopped_by) {
         const int signal = stopped_by;
         stopped_by = 0;
@@ -407,8 +414,100 @@ static bool try_mutation(pTHX_ point_t *point, int choice) {
         is_stopping = TRUE;
         report("error\tit went on after a signal to stop\n");
     }
+}
+
+/* Returns TRUE in the child */
+static bool try_mutation(pTHX_ point_t *point, int choice) {
+    const Size_t index = point - points;
+    kept_t kept;
+    pid_t child;
+    dSAVE_ERRNO;
+
+    point->choices[choice].done = TRUE;
+    child = start_child(aTHX_ &kept);
+    if (child == 0) {
+        verdict_end = kept.ends[1];
+        put_back(&kept, TRUE);
+        RESTORE_ERRNO;
+        become_mutant(aTHX_ point, point->choices[choice].what);
+        RESTORE_ERRNO;
+        return TRUE;
+    }
+    if (child > 0) {
+        const char *status = result_of(child, kept.ends[0]);
+        if (!stopped_by) report("status\t%d.%" UVuf "\t%d\t%s\n", (int)point->owner, (UV)index, choice, status);
+        put_back(&kept, FALSE);
+    }
     RESTORE_ERRNO;
     return FALSE;
+}
+
+/* Waits for the recorder. A signal that arrives meanwhile may be one that it waits for. */
+static bool has_passed(pTHX_ pid_t child, int pipe_end) {
+    struct pollfd wanted;
+    struct timeval start;
+    int status = 0;
+    wanted.fd = pipe_end; wanted.events = POLLIN; wanted.revents = 0;
+    gettimeofday(&start, NULL);
+    while (waitpid(child, &status, WNOHANG) != child) {
+        if (stopped_by || PL_sig_pending || elapsed_since(&start) >= RECORDER_LIMIT) { end_all(child); return FALSE; }
+        if (wanted.revents) poll(NULL, 0, 1); /* closed: it is about to end */
+        else poll(&wanted, 1, 50);
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+/* So that perl starts only once for a test. Before the first mutant, a child goes on without mutations, up to the
+ * end, and records. The parent waits, and knows then what to expect from the mutants. Returns TRUE where the
+ * recording goes on. */
+static bool split(pTHX) {
+    kept_t kept;
+    pid_t child;
+    bool is_worth_it;
+    dSAVE_ERRNO;
+
+    can_split = FALSE;
+    child = start_child(aTHX_ &kept);
+    if (child < 0) return TRUE;
+    if (child == 0) {
+        put_back(&kept, TRUE);
+        parent = getpid();
+        hide_process(aTHX);
+        call_worker(aTHX_ "Test2::Mutation::Worker::_in_recorder", TRUE);
+        RESTORE_ERRNO;
+        return TRUE;
+    }
+    is_worth_it = has_passed(aTHX_ child, kept.ends[0]);
+    put_back(&kept, FALSE);
+    is_recording = FALSE;
+    is_worth_it = call_worker(aTHX_ "Test2::Mutation::Worker::_is_worth_it", is_worth_it);
+    if (!is_worth_it) { is_stopping = TRUE; PL_exit_flags |= PERL_EXIT_EXPECTED; my_exit(0); }
+    RESTORE_ERRNO;
+    return FALSE;
+}
+
+static void report_blocked(point_t *point, int choice) {
+    if (!point->choices[choice].blocked) report("blocked\t%d.%" UVuf "\t%d\n", (int)point->owner, (UV)(point - points), choice);
+    point->choices[choice].blocked = TRUE;
+}
+
+/* Returns whether the first mutant can start here */
+static bool record(pTHX_ point_t *point) {
+    int choice;
+    bool is_due = FALSE;
+    if (point->visits == UNKNOWN) { point->visits = 0; point->last_subtest = 0; }
+    point->visits++;
+    if (!is_in_subtest) point->last_subtest = UNKNOWN;
+    else if (point->last_subtest != UNKNOWN) point->last_subtest = subtest;
+    for (choice = 0; choice < point->count; choice++) {
+        if (point->choices[choice].done || (point->choices[choice].matters && !can_split)) continue;
+        if (!differs(aTHX_ point, point->choices[choice].what)) continue;
+        point->choices[choice].matters = TRUE;
+        if (!can_split) continue;
+        if (has_children()) report_blocked(point, choice);
+        else is_due = TRUE;
+    }
+    return is_due;
 }
 
 static OP *pp_point(pTHX) {
@@ -426,21 +525,12 @@ static OP *pp_point(pTHX) {
     }
     else if (point->count && !is_stopping) {
         if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
-        if (is_recording) {
-            if (point->visits == UNKNOWN) { point->visits = 0; point->last_subtest = 0; }
-            point->visits++;
-            if (!is_in_subtest) point->last_subtest = UNKNOWN;
-            else if (point->last_subtest != UNKNOWN) point->last_subtest = subtest;
-            for (choice = 0; choice < point->count; choice++)
-                if (!point->choices[choice].done) point->choices[choice].done = differs(aTHX_ point, point->choices[choice].what);
-            return PL_ppaddr[point->type](aTHX);
-        }
+        if (is_recording && (!record(aTHX_ point) || split(aTHX))) return PL_ppaddr[point->type](aTHX);
         for (choice = 0; choice < point->count; choice++) {
             if (is_stopping || point->choices[choice].done) continue;
             if (!differs(aTHX_ point, point->choices[choice].what)) left++;
             else if (has_children()) {
-                if (!point->choices[choice].blocked) report("blocked\t%d.%" UVuf "\t%d\n", (int)point->owner, (UV)(index - 1), choice);
-                point->choices[choice].blocked = TRUE;
+                report_blocked(point, choice);
                 left++;
             }
             else if (try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX);
@@ -457,13 +547,17 @@ PROTOTYPES: DISABLE
 VERSIONCHECK: DISABLE
 
 void
-_setup(const char *path, IV cpu, IV wall, bool only_record)
+_setup(const char *path, bool is_first, bool may_split)
   CODE:
-    is_recording = only_record;
+    is_recording = is_first; can_split = may_split;
     report_path = savepv(path);
-    cpu_limit = cpu; wall_limit = wall;
-    parent = getpid();
+    parent = original = getpid();
     previous_peep = PL_peepp; PL_peepp = on_peep;
+
+void
+_set_limits(IV cpu, IV wall)
+  CODE:
+    cpu_limit = cpu; wall_limit = wall;
 
 UV
 _collect()
@@ -501,6 +595,8 @@ _aim(UV index, ...)
         point->choices[i].what = what;
     }
     point->count = items - 1;
+    /* A process that has started meanwhile reports the points as its own */
+    point->owner = getpid();
 
 void
 _expect(UV index, IV visits, int last)
@@ -517,9 +613,9 @@ _record()
     if (!out) croak("%s: %s", report_path, strerror(errno));
     for (i = 0; i < point_count; i++) {
         const point_t *point = &points[i];
-        if (point->owner != getpid() || !point->count || !point->reached) continue;
+        if (!point->count || !point->reached) continue;
         fprintf(out, "seen\t%d.%" UVuf "\t%" IVdf "\t%d", (int)point->owner, (UV)i, point->visits, point->last_subtest);
-        for (choice = 0; choice < point->count; choice++) fprintf(out, "\t%d", point->choices[choice].done);
+        for (choice = 0; choice < point->count; choice++) fprintf(out, "\t%d", point->choices[choice].matters);
         fprintf(out, "\n");
     }
     fprintf(out, "end\n");
@@ -541,6 +637,13 @@ _is_over()
   CODE:
     /* Whether a mutant is after the last subtest that it can change */
     RETVAL = is_mutant && last_subtest != UNKNOWN && !is_in_subtest && subtest >= last_subtest;
+  OUTPUT:
+    RETVAL
+
+bool
+_is_recording()
+  CODE:
+    RETVAL = is_recording;
   OUTPUT:
     RETVAL
 
