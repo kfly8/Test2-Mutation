@@ -30,6 +30,7 @@ subtest 'how a test ends' => sub {
     is mutants('sub f ($n) { return $n + 1 }', 'use My; subtest a => sub { subtest b => sub { is My::f(1), 2 } };'), ['2:23 + -> - killed'], 'in a subtest';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; is intercept { is My::f(1), 2 }->state->{failed}, 0;'), ['2:23 + -> - killed'], 'in what is intercepted';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; intercept { is My::f(1), 2 }; ok 1;'), ['2:23 + -> - survived'], 'intercepted for nothing';
+    is mutants('sub f ($n) { return $n + 1 }', 'use My; intercept { subtest a => sub { is My::f(1), 2 } }; ok 1;'), ['2:23 + -> - survived'], 'also in a subtest';
 };
 
 subtest 'other processes and mutants' => sub {

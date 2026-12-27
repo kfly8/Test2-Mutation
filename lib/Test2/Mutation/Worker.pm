@@ -196,7 +196,7 @@ sub _watch_failures () {
     my $watch = sub (@) {
         return if $is_watched;
         for my $hub (Test2::API::test2_stack()->all) {
-            next if $hub->isa('Test2::Hub::Interceptor');
+            last if $hub->isa('Test2::Hub::Interceptor');    # nor does the test mind what fails in there
             $hub->listen(sub ($hub, $event, @) { _end(0) if $event->causes_fail }, inherit => 1);
             $is_watched = 1;
         }
