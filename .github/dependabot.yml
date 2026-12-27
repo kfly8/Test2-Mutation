@@ -24,6 +24,11 @@ updates:
     multi-ecosystem-group: benchmark
     cooldown:
       default-days: 7
+    # Another version of a language is a decision, as the results are compared with the earlier ones. The odd ones of
+    # Perl are not even for users.
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: npm
     directory: /author/benchmark/javascript
     patterns: ["*"]
