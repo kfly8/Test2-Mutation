@@ -39,31 +39,7 @@ does not matter.
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
 nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works) and ["HOW LONG IT TAKES"](#how-long-it-takes).
 
-The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
-
-**This is an experiment.** What it prints and its interface will change.
-
-# EXAMPLE
-
-With this `lib/Price.pm`:
-
-```perl
-sub discounted ($price, $member, $coupon) {
-    # Members, and big orders with a coupon
-    if ($member || $coupon && $price >= 5000) { return $price * 0.9 }
-    return $price;
-}
-```
-
-and this `t/price.t`, which runs all the lines:
-
-```
-is Price::discounted(1000, 1, 0), 900,  'a member';
-is Price::discounted(9000, 0, 1), 8100, 'a big order with a coupon';
-is Price::discounted(1000, 0, 0), 1000, 'anybody else';
-```
-
-the command `test2-mutation` prints:
+It prints each change that no test has noticed:
 
 ```
 lib/Price.pm:6:27: && -> ||  survived
@@ -77,14 +53,15 @@ lib/Price.pm:6:37: >= -> >  survived
 6 mutants: 4 killed, 2 survived. The tests notice 67%.
 ```
 
-Nobody would know if a coupon alone gave the discount, as no test has a small order with one. And no
-test has an order of exactly 5000.
-
-There are three things to do about such a change: write a test that fails with it, remove code that does not matter, or
-leave it when both versions do the same.
+Here no test has a small order with a coupon, or an order of exactly 5000. There are three things to do about such a change:
+write a test that fails with it, remove code that does not matter, or leave it when both versions do the same.
 
 The exit status is 0 when the tests notice everything, 1 when they do not or no test loads one of the modules, and 2 when a
 test could not be used, so it also works in CI.
+
+The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
+
+**This is an experiment.** What it prints and its interface will change.
 
 # STATUSES
 
@@ -165,11 +142,7 @@ All do one mutant after the other here, on a machine of GitHub Actions in Decemb
 143 mutants, and Test2::Mutation has 14 more, for conditions. StrykerJS has more kinds of changes, which are
 turned off for this. Five of the mutants of Devel::Mutator never end, and the 10 seconds that it waits for each are not in the table.
 
-A module with thousands of lines can take minutes. For a pull request, `--in-diff` only changes the lines of a diff:
-
-```
-git diff --merge-base main | test2-mutation --in-diff -
-```
+A module with thousands of lines can take minutes. For a pull request, `--in-diff` only changes the lines of a diff.
 
 # LIMITATIONS
 
