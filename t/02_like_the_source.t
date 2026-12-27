@@ -52,23 +52,34 @@ my sub closing ($line, $open) {
     die "No parenthesis in $line";
 }
 
+# The condition of a loop that never runs again, whatever it is
+my sub never ($line, $column, $text) {
+    if ($text eq 'for') {
+        my $open = index $line, '(', index $line, ';', $column;
+        substr $line, closing($line, $open), 1, '&& 0)';
+        return $line;
+    }
+    substr $line, index($line, '(', $column), 1, $text eq 'until' ? '(1 || ' : '(0 && ';
+    return $line;
+}
+
+# The condition of "?:" is in parentheses there
+my sub negated ($line, $column) {
+    my $open = 0;
+    $open++ until substr($line, $open, 1) eq '(' && closing($line, $open) == $column - 2;
+    substr $line, $open, 0, '!';
+    return $line;
+}
+
 my sub changed ($mutant) {
     my ($number, $column) = split /:/, $in_twin{"$mutant->{line}:$mutant->{column}"};
     my @lines = @twin;
     my $line  = \$lines[$number - 1];
     my ($text, $replacement) = $mutant->@{qw(text replacement)};
-    if ($replacement =~ /\Anever/) {
-        my $open = index $$line, '(', $text eq 'for' ? index($$line, ';', $column) : $column;
-        substr $$line, $open, 1, $text eq 'until' ? '(1 || ' : '(0 && ' if $text ne 'for';
-        substr $$line, closing($$line, $open), 1, '&& 0)' if $text eq 'for';
-    }
-    elsif ($text eq '?') {
-        my $open = 0;
-        $open++ until substr($$line, $open, 1) eq '(' && closing($$line, $open) == $column - 2;
-        substr $$line, $open, 0, '!';
-    }
-    elsif ($text eq 'elsif') { substr $$line, index($$line, '(', $column) + 1, 0, '!' }
-    else                     { substr $$line, $column, length $text, $replacement }
+    if ($replacement =~ /\Anever/) { $$line = never($$line, $column, $text) }
+    elsif ($text eq '?')           { $$line = negated($$line, $column) }
+    elsif ($text eq 'elsif')       { substr $$line, index($$line, '(', $column) + 1, 0, '!' }
+    else                           { substr $$line, $column, length $text, $replacement }
     return join '', @lines;
 }
 

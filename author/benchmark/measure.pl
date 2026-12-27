@@ -170,6 +170,15 @@ sub run ($benchmark, $command, $report = ':') {
 
 sub median (@values) { return (sort { $a <=> $b } @values)[$#values / 2] }
 
+# The mutants, how many of them the tests notice, and the seconds of one run
+sub measure_once ($benchmark, $name, $command) {
+    my ($output, $status, $seconds) = run($benchmark, $command, $benchmark->{report} // ':');
+    die "$name fails:\n$output\n" if $status > ($benchmark->{most} // 255);
+    my $count = $benchmark->{count}->($output) or die "Cannot read what $name prints:\n", substr($output, -3000), "\n";
+    die "$name has no mutants\n" if !$count->{mutants};
+    return ($count, $seconds);
+}
+
 sub measure ($benchmark) {
     my %result = $benchmark->%{ grep { exists $benchmark->{$_} } qw(name language) };
     ($result{version}) = (run($benchmark, $benchmark->{version}))[0] =~ /(\d+(?:\.\d+)+)/ or die "No version of $result{name}\n";
@@ -185,10 +194,7 @@ sub measure ($benchmark) {
         my $command = $benchmark->{command}->($jobs) // next;
         my @seconds;
         for (1 .. $benchmark->{times} // 1) {
-            my ($output, $status, $seconds) = run($benchmark, $command, $benchmark->{report} // ':');
-            die "$result{name} fails:\n$output\n" if $status > ($benchmark->{most} // 255);
-            my $count = $benchmark->{count}->($output) or die "Cannot read what $result{name} prints:\n", substr($output, -3000), "\n";
-            die "$result{name} has no mutants\n" if !$count->{mutants};
+            my ($count, $seconds) = measure_once($benchmark, $result{name}, $command);
             %result = (%result, %$count) if $jobs == 1;
             push @seconds, $seconds;
         }
