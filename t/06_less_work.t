@@ -37,6 +37,25 @@ subtest 'no waiting for a loop that never ends' => sub {
     is mutants('sub f () { my $i = 1; while ($i > 0 && $i < 2000) { $i -= 1 } return 1 }', 'use My; is My::f(), 1;')->[-1], '2:55 -= -> += survived', 'a loop that takes longer, but ends';
 };
 
+subtest 'the first failure' => sub {
+    my $module = "package My; use v5.38;\n$append\nsub import (\$class, \$n = 1) { \$My::two = \$n + 1 }\nsub f (\$n) { return \$n + 1 }\n1;\n";
+    my %test   = (
+        'the first assertion'                 => "use My (); is My::f(1), 2;",
+        'after another one'                   => "use My (); ok 1; is My::f(1), 2;",
+        'in a subtest, before any assertion'  => "use My (); subtest one => sub { is My::f(1), 2 };",
+        'before any assertion'                => "use My (); my \$two = My::f(1); ok 1; is \$two, 2;",
+    );
+    # Once to record, and once by the parent of the mutant
+    for my $class ('Test2::V0', 'Test::More') {
+        for my $when (sort keys %test) {
+            my ($statuses, $times) = size_after('visits', 'lib/My.pm' => $module, 't/my.t' => "use v5.38; use $class; $test{$when} My::append('FILE'); done_testing;\n");
+            is [$statuses->[-1], $times], ['4:23 + -> - killed', 2], "$class: $when";
+        }
+        my ($statuses, $times) = size_after('visits', 'lib/My.pm' => $module, 't/my.t' => "use v5.38; use My (1); use $class; is \$My::two, 2; My::append('FILE'); done_testing;\n");
+        is [$statuses->[0] =~ s/.* //r, $times], ['killed', 2], "$class: before it is loaded";
+    }
+};
+
 subtest 'the end of the last subtest that matters' => sub {
     my $module = "package My; use v5.38;\n$append\nour \$kept = 0;\nsub f (\$n) { \$kept = \$n + 1; return 5 }\n1;\n";
     my sub run_with ($test, $options = {}) {

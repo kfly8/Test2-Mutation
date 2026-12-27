@@ -58,7 +58,8 @@ The steps:
 
 ## In a mutant
 
-- The first failure ends it, through a listener on the hubs of Test2.
+- The first failure ends it, through a listener on the hubs of Test2. The first hub may be made later than the mutant,
+  and even Test2 may be loaded later.
 - Test2 compares `$$` with the process in which a subtest or the test itself has started, and gives up when it is
   another one. So the code of Test2 sees the number of the parent there, and does all that it does at the end. Any
   other code sees the real one: it may send a signal to it, or remove a temporary file only in the process that has
