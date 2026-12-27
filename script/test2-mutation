@@ -169,9 +169,6 @@ This code only runs in a child process of a test, or while there is one. A mutan
 
 =back
 
-A mutated operator keeps its operands, which the diff does not show. In C<$x && $y && $z>, the first C<&&> becomes
-C<($x || $y) && $z>.
-
 =head1 EXIT STATUS
 
     0    All mutants are killed

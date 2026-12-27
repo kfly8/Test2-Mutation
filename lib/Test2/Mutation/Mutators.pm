@@ -2,7 +2,7 @@ package Test2::Mutation::Mutators;
 use v5.38;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(mutations_of changes_of describe);
+our @EXPORT_OK = qw(mutations_of range_of changes_of describe);
 
 # What is written in the source => what could be written instead, and the op that does it
 my %comparisons = (
@@ -63,19 +63,77 @@ sub mutations_of ($operator) {
     return map { { text => $_->[0], op => $prefix . $_->[1] } } @found;
 }
 
+# An "and" that becomes an "or" has to stay together on this side of these operators
+my %is_kept_at = (
+    '&&'  => { '&&'  => 'start', '//' => 'end', '^^' => 'end' },
+    'and' => { 'and' => 'start', 'xor' => 'end' },
+);
+# An "or" that becomes an "and" would take a part of these from its left
+my %is_loose = ('||' => { map { $_ => 1 } '||', '//', '^^' }, 'or' => { map { $_ => 1 } 'or', 'xor' });
+
+# Where a mutation needs parentheses, as [line, column, end_line, end_column]: around a condition, or around operands
+# that the new operator would lose, as it binds in another way than the old one. Returns an empty list when this is not
+# known, and nothing when there is no need. Takes operators of B::SourceMap: this one, the one that it is an operand of,
+# and its own operands.
+sub range_of ($operator, $parent, @operands) {
+    my $text = $operator->{text};
+    return if $text eq 'if' || $text eq 'unless';
+    return _places($operator->{condition})  if $conditions{$text};
+    return _places($operator->{expression}) if $text eq '**';
+    if (my $is_kept_at = $is_kept_at{$text}) {
+        # The first one of $x && $y && $z becomes ($x || $y) && $z, and the one of $x // $y && $z becomes $x // ($y || $z)
+        my $side = $parent && $is_kept_at->{ $parent->{text} // $text } // return;
+        return _range_at($side, $operator, $parent);
+    }
+    # The second one of $x || $y || $z becomes ($x || $y) && $z
+    my $is_loose = $is_loose{$text} // return;
+    my ($range)  = map { _range_at('start', $_, $operator) // () } grep { $is_loose->{ $_->{text} // $text } } @operands;
+    return $range;
+}
+
+# Where the inner operator is, if both start or end at the same place. Then it has no parentheses of its own.
+sub _range_at ($side, $inner, $outer) {
+    my ($part, $whole) = map { $_->{expression} } $inner, $outer;
+    return [] if !$part || !$whole;
+    my @keys = $side eq 'start' ? qw(line column) : qw(end_line end_column);
+    return "$part->@{@keys}" eq "$whole->@{@keys}" ? _places($part) : undef;
+}
+
+sub _places ($range) { return [$range ? $range->@{qw(line column end_line end_column)} : ()] }
+
 # What to write instead: the changes of the source, each as [line, column, length, text]. Returns nothing when
-# the place of a condition is not known.
-sub changes_of ($mutant) {
-    my ($text, $replacement, $condition) = $mutant->@{qw(text replacement condition)};
-    return [$mutant->@{qw(line column)}, length $text, $replacement] if $replacement !~ / /;
-    return if !$condition;
-    my ($before, $after) = $replacement !~ /\Anever/ ? ('!(', ')') : $text eq 'until' ? ('(', ') or 1') : ('(', ') and 0');
-    return [$condition->@[0, 1], 0, $before], [$condition->@[2, 3], 0, $after];
+# this is not known.
+sub changes_of ($mutant, $lines) {
+    my ($line, $column, $text, $replacement, $range) = $mutant->@{qw(line column text replacement range)};
+    my $is_condition = $replacement =~ / /;
+    return if $range ? !@$range : $is_condition;
+    my ($before, $after) = !$is_condition ? ('(', ')') : _around_condition($text, $replacement);
+    my @around = $range ? ([$range->@[0, 1], 0, $before], [$range->@[2, 3], 0, $after]) : ();
+    return @around if $is_condition;
+
+    # Not $x--1 for $x+-1
+    my $space  = substr($lines->[$line - 1], $column + length $text, 1) eq substr($replacement, -1) ? ' ' : '';
+    my $change = [$line, $column, length $text, "$replacement$space"];
+    return $change if !$range || $text eq '**' && _is_alone($range, $lines);
+    my $is_in_front = ($range->[2] <=> $line || $range->[3] <=> $column) <= 0;
+    return $is_in_front ? (@around, $change) : ($around[0], $change, $around[1]);
+}
+
+sub _around_condition ($text, $replacement) {
+    return ('!(', ')') if $replacement !~ /\Anever/;
+    return ('(', $text eq 'until' ? ') or 1' : ') and 0');
+}
+
+# Whether nothing next to it could take a part of it
+sub _is_alone ($range, $lines) {
+    my ($line, $column, $end_line, $end_column) = @$range;
+    return substr($lines->[$line - 1], 0, $column) =~ /(?:[(\[{,;=+]|\breturn)\s*\z/ && substr($lines->[$end_line - 1], $end_column) =~ /\A\s*[)\]},;+-]/;
 }
 
 # The same in words
 sub describe ($mutant) {
     my ($text, $replacement) = $mutant->@{qw(text replacement)};
+    return "$text became $replacement" if $replacement !~ / /;
     return "skipped the $text loop" if $replacement =~ /\Anever/;
     return 'negated the condition of ' . ($text eq '?' ? '?:' : $text);
 }

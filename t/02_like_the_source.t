@@ -8,7 +8,6 @@ written to a file, and the test runs again with that.
 use v5.38;
 use Test2::V0;
 
-use B::SourceMap;
 use Cwd qw(getcwd);
 use File::Temp ();
 use POSIX qw(SIGVTALRM);
@@ -23,32 +22,12 @@ my $result = Test2::Mutation->new(tests => ['test.pl'])->run;
 is $result->{broken}, [], 'the test can be used' or diag map { $_->{output} } $result->{broken}->@*;
 my @mutants = $result->{mutants}->@*;
 
-# The operators of the twin come in the same order, but further to the right
-my sub places ($path) {
-    my $pid = open(my $out, '-|') // die $!;
-    if (!$pid) {
-        my $found = B::SourceMap->record($path, sub { require "./$path" });
-        say "$_->{line}:$_->{column}" for sort { $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} } grep { !$_->{unknown} } @$found;
-        close STDOUT;
-        require POSIX; POSIX::_exit(0);
-    }
-    chomp(my @places = <$out>);
-    return @places;
-}
-my %in_twin;
-@in_twin{ places('lib/Every.pm') } = my @twins = places('twin/Every.pm');
-is scalar(keys %in_twin), scalar @twins, 'the twin has the same operators';
-
-open my $in, '<', 'twin/Every.pm' or die $!;
-my @twin = <$in>;
-
 my @source = do { open my $in, '<', 'lib/Every.pm' or die $!; <$in> };
 
-# An operator changes in the twin, where parentheses keep its operands. The other changes are the ones that are shown.
+# The lines after "+" have to be all there is to a mutant
 my sub changed ($mutant) {
-    my @lines = $mutant->{replacement} =~ / / ? @source : @twin;
-    my ($number, $column) = split /:/, $in_twin{"$mutant->{line}:$mutant->{column}"};
-    my @changes = $mutant->{replacement} =~ / / ? changes_of($mutant) : [$number, $column, length $mutant->{text}, $mutant->{replacement}];
+    my @lines   = @source;
+    my @changes = changes_of($mutant, \@source);
     ok scalar(@changes), "$mutant->{line}:$mutant->{column} can be shown";
     for my $change (reverse @changes) {
         my ($line, $from, $length, $text) = @$change;
@@ -72,10 +51,12 @@ for my $mutant (@mutants) {
     }
     waitpid $pid, 0;
     my $expected = $? == 0 ? 'survived' : ($? & 127) == SIGVTALRM ? 'timeout' : 'killed';
+    my $errors   = do { open my $errors, '<', "$directory/errors" or die $!; local $/; <$errors> // '' };
+    unlike $errors, qr/Compilation failed|Undefined subroutine/, 'it compiles';
     my $line     = (split /^/, $source)[$mutant->{line} - 1];
     my $status   = $mutant->{status} eq 'not reached' ? 'survived' : $mutant->{status};
     is $status, $expected, "$mutant->{line}:$mutant->{column} $mutant->{text} -> $mutant->{replacement}"
-        or diag $line, do { open my $errors, '<', "$directory/errors"; <$errors> };
+        or diag $line, $errors;
     $count{$expected}++;
 }
 ok $count{killed} > 50 && $count{survived} > 10, 'there are enough of both' or diag join ' ', %count;
