@@ -20,3 +20,6 @@ RUN perl Build.PL && ./Build && ./Build install
 WORKDIR /calc
 COPY author/benchmark/perl/lib lib
 COPY author/benchmark/perl/t t
+
+WORKDIR /calendar
+COPY author/benchmark/perl/calendar .

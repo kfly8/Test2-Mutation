@@ -37,6 +37,31 @@ my $rewritten = join '', map {
 my ($own_version)       = map { $_->{version} } $newest->{distributions}->@*;
 my ($rewritten_version) = (map({ $_->{version} } ($newest->{rewritten} // [])->@*), '');
 
+# The same library in two languages
+my @same_logic = ($newest->{same_logic} // [])->@*;
+my $same_rows  = join '',
+    head('', map { ">@{[ $_->{name} =~ s/,.*//r ]} $_->{version}" } @same_logic),
+    row('Mutants', map { $_->{mutants} } @same_logic),
+    row('Noticed', map { sprintf '%d (%.0f%%)', $_->{noticed}, 100 * $_->{noticed} / $_->{mutants} } @same_logic),
+    row('Tests alone', map { seconds($_->{tests}) } @same_logic),
+    row('One at a time', map { seconds($_->{seconds}{1}) } @same_logic),
+    row("$jobs at a time", map { seconds($_->{seconds}{$jobs}) } @same_logic);
+my $same_logic = !@same_logic ? '' : <<"MARKDOWN";
+## The same logic in Perl and JavaScript
+
+[StrykerJS](https://stryker-mutator.io/) is a widely used tool for JavaScript. Like Test2::Mutation, it keeps the tests loaded, runs only the
+ones that reach a mutant, and counts to find loops that never end. So both should need about the same time for the same work.
+
+This is a small library for dates, written twice, function by function, and with the same tests:
+[Calendar.pm](@{[ URL ]}/blob/main/author/benchmark/perl/calendar/lib/Calendar.pm) and
+[calendar.mjs](@{[ URL ]}/blob/main/author/benchmark/javascript/calendar/src/calendar.mjs).
+
+$same_rows
+Both change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments. Test2::Mutation also changes the
+conditions of `if`, `?:` and loops. StrykerJS has more kinds of changes, which are turned off here.
+
+MARKDOWN
+
 # How it has changed: the same for each of the earlier results, as far as it was measured then
 my @own     = ('Test2::Mutation', map { $_->{name} } $newest->{distributions}->@*);
 my @earlier = reverse @results;
@@ -66,7 +91,7 @@ on $newest->{date}, on a machine with this processor: $newest->{processor}.
 With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 @{[ head('Distribution', '>Noticed', '>Tests alone', '>`-j 1`', ">`-j $jobs`") ]}$distributions
-## With Devel::Mutator
+$same_logic## With Devel::Mutator
 
 [Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) writes each change to the file, and runs all tests again. So it takes about as long as the tests for each mutant.
 Test2::Mutation starts the tests once, and forks where a change first makes a difference. Only the rest of the test runs again.
@@ -97,7 +122,7 @@ Of Test2::Mutation, with `-j 1` / `-j $jobs`. The machines are not always the sa
 
 [measure.pl](@{[ URL ]}/blob/main/author/benchmark/measure.pl) runs each command in a new container without a network, and nothing else
 at the same time. The times are of the whole command, from its start to its end, without the start of the container. They
-are the median of 5 runs for the tests alone and the small library with Test2::Mutation and StrykerJS, and of 3 runs for
+are the median of 5 runs for the tests alone and the small libraries with Test2::Mutation and StrykerJS, and of 3 runs for
 the distributions from CPAN with Test2::Mutation. The others run once, as they take long. To try it with Docker:
 
 ```
