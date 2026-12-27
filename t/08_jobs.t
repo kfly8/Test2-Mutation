@@ -9,11 +9,11 @@ use Test2::Mutation::Pool;
 
 subtest 'the same result' => sub {
     my @files = (
-        'lib/My.pm' => "package My; use v5.38;\n" . join('', map { "sub f$_ (\$n) { return \$n + $_ }\n" } 1 .. 6) . "1;\n",
+        'lib/My.pm' => "package My; use v5.38;\n" . join('', map { "sub f$_ (\$n) { return \$n + $_ }\n" } 1 .. 7) . "1;\n",
         (map { ("t/$_.t" => "use Test2::V0; use My; is My::f$_(1), 1 + $_; My::f6(1); done_testing;\n") } 1 .. 5),
-        't/slow.t' => "use Test2::V0; use My; is My::f1(1), 2; My::f6(1); my \$end = 0.2 + (times)[0]; while ((times)[0] < \$end) { 1 for 1 .. 10000 } done_testing;\n",
+        't/slow.t' => "use Test2::V0; use My; is My::f1(1), 2; is My::f7(1), 8; My::f6(1); my \$end = 0.2 + (times)[0]; while ((times)[0] < \$end) { 1 for 1 .. 10000 } done_testing;\n",
     );
-    my @expected = ((map { ($_ + 1) . ':24 + -> - killed' } 1 .. 5), '7:24 + -> - survived');
+    my @expected = ((map { ($_ + 1) . ':24 + -> - killed' } 1 .. 5), '7:24 + -> - survived', '8:24 + -> - killed');
     is statuses(mutate(@files, { jobs => $_ })), \@expected, "jobs => $_" for 1, 2, 10;
 };
 
@@ -36,15 +36,15 @@ subtest 'how many' => sub {
 
 subtest 'a test that fails' => sub {
     my $result = mutate(
-        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
+        'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\nsub g (\$n) { return \$n - 1 }\n1;\n",
         't/a.t'     => "use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
-        't/b.t'     => "use Test2::V0; use My; is My::f(1), 3, 'wrong'; done_testing;\n",
+        't/b.t'     => "use Test2::V0; use My; is My::g(1), 0; is My::f(1), 3, 'wrong'; done_testing;\n",
         't/c.t'     => "use Test2::V0; use My; ok My::f(1); done_testing;\n",
         { jobs => 3 },
     );
     is [map { $_->{test}, $_->{reason} } $result->{broken}->@*], ['t/b.t', 'it fails without any mutation'], 'it is left out';
     like $result->{broken}[0]{output}, qr/wrong/, 'with its own output';
-    is [map { $_->{status} } $result->{mutants}->@*], ['killed'], 'the others count';
+    is [map { $_->{status} } $result->{mutants}->@*], ['killed', 'not reached'], 'only the others count';
 };
 
 # Without mutations. Each test tells its process, and waits.
