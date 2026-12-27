@@ -29,23 +29,24 @@ my $test2_mutation = {
     },
 };
 
+my $devel_mutator = {
+    name     => 'Devel::Mutator',
+    language => 'Perl',
+    image    => 'perl',
+    version  => q{perl -MDevel::Mutator -e 'print Devel::Mutator->VERSION'},
+    command  => sub ($jobs) { $jobs == 1 ? q{mutator mutate $(find lib -name '*.pm') && mutator test --timeout=10 --command='prove -lr t'} : undef },
+    count    => sub ($output) {
+        my ($survived, $mutants) = $output =~ m{^Result: \w+ \((\d+)/(\d+)\)}m or return;
+        my $timeouts = () = $output =~ m{^\(\d+/\d+\) .* n/a \(timeout 10s\)$}mg;
+        return { mutants => 0 + $mutants, noticed => $mutants - $survived, waiting => 10 * $timeouts };
+    },
+};
+
 # The same functions with the same tests, in the directory of each language. None has a loop: a mutant of one may never
 # end, and most tools then wait for some seconds, which would be nearly all of their time here.
 my @tools = (
     { %$test2_mutation, language => 'Perl', directory => '/calc', tests => 'perl -Ilib t/calc.t' },
-    {
-        name      => 'Devel::Mutator',
-        language  => 'Perl',
-        image     => 'perl',
-        directory => '/calc',
-        tests     => 'perl -Ilib t/calc.t',
-        version   => q{perl -MDevel::Mutator -e 'print Devel::Mutator->VERSION'},
-        command   => sub ($jobs) { $jobs == 1 ? q{mutator mutate lib/Calc.pm && mutator test --command='prove -l t'} : undef },
-        count     => sub ($output) {
-            my ($survived, $mutants) = $output =~ m{^Result: \w+ \((\d+)/(\d+)\)}m or return;
-            return { mutants => 0 + $mutants, noticed => $mutants - $survived };
-        },
-    },
+    { %$devel_mutator, directory => '/calc', tests => 'perl -Ilib t/calc.t' },
     {
         name      => 'StrykerJS',
         language  => 'JavaScript',
@@ -114,6 +115,9 @@ my @distributions = map { {
     tests     => 'prove -lr t',
 } } qw(Try-Tiny-0.32 HTTP-Date-6.08 URI-5.40 Moo-2.005005);
 
+# Of another architecture, which takes too long for the big ones
+my @rewritten = map { { %$devel_mutator, name => "Devel::Mutator, $_", directory => "/modules/$_", tests => 'prove -lr t' } } qw(Try-Tiny-0.32 HTTP-Date-6.08);
+
 sub image ($name) { return "test2-mutation-benchmark-$name" }
 
 sub build ($name) {
@@ -176,7 +180,7 @@ sub processor {
 
 binmode $_, ":encoding(UTF-8)" for *STDOUT, *STDERR;
 
-my @wanted = grep { index($_->{name}, $only) >= 0 } @tools, @distributions;
+my @wanted = grep { index($_->{name}, $only) >= 0 } @tools, @distributions, @rewritten;
 my %is_needed = map { $_->{image} => 1 } @wanted;
 build($_) for sort keys %is_needed;
 
@@ -188,5 +192,6 @@ my %result = (
     jobs      => JOBS,
     tools         => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @tools],
     distributions => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @distributions],
+    rewritten     => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @rewritten],
 );
 print JSON::PP->new->canonical->utf8(0)->encode(\%result), "\n";

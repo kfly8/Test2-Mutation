@@ -27,6 +27,13 @@ my $tools = join '', map {
 } sort { $a->{seconds}{1} / $a->{mutants} <=> $b->{seconds}{1} / $b->{mutants} } $newest->{tools}->@*;
 my $distributions = join '', map { row($_->{name}, columns($_)) } $newest->{distributions}->@*;
 
+# The same distributions with Devel::Mutator
+my %own       = map { $_->{name} => $_ } $newest->{distributions}->@*;
+my $rewritten = join '', map {
+    my $own = $own{ $_->{name} =~ s/^Devel::Mutator, //r };
+    !$own ? () : row($own->{name}, seconds($own->{tests}), seconds($own->{seconds}{1}), $own->{mutants}, seconds($_->{seconds}{1} - $_->{waiting}), $_->{mutants}, $_->{waiting} ? seconds($_->{waiting}) : '-');
+} ($newest->{rewritten} // [])->@*;
+
 # How it has changed: the same for each of the earlier results, as far as it was measured then
 my @own     = ('Test2::Mutation', map { $_->{name} } $newest->{distributions}->@*);
 my @earlier = reverse @results;
@@ -56,6 +63,16 @@ on $newest->{date}, on a machine with this processor: $newest->{processor}.
 With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 @{[ head('Distribution', '>Noticed', '>Tests alone', '>`-j 1`', ">`-j $jobs`") ]}$distributions
+## With Devel::Mutator
+
+[Devel::Mutator](https://metacpan.org/pod/Devel::Mutator) writes each change to the file, and runs all tests again. So it takes about as long as the tests for each mutant.
+Test2::Mutation starts the tests once, and forks where a change first makes a difference. Only the rest of the test runs again.
+
+@{[ head('Distribution', '>Tests alone', '>Test2::Mutation', '>Mutants', '>Devel::Mutator', '>Mutants', '>Waiting') ]}$rewritten
+Both do one mutant after the other here. They do not change the same things: Devel::Mutator also changes the code outside of
+subs, and has fewer changes for an operator. "Waiting" is for mutants that never end, 10 seconds for each. It is not a part of the
+time of Devel::Mutator in this table.
+
 ## Tools of other languages
 
 This is not about which tool is the best. It tells how much time a tool needs in addition to the tests, which take almost
