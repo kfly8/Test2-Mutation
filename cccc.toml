@@ -1,6 +1,3 @@
 # The complexity that a function may have, see https://github.com/moznion/cccc. CI fails when one has more,
 # unless a comment before the function allows it: see author/complexity.pl.
 max-cognitive = 15
-
-[ext]
-c = ["c", "h", "xs"]
