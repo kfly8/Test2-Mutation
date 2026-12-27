@@ -340,8 +340,33 @@ static void end_all(pid_t child) {
     while (waitpid(child, &status, 0) < 0 && errno == EINTR) ;
 }
 
-/* Waits for the child, which writes SURVIVED at the end of a test that has passed. Anything else is a
+/* Reads what is there, without waiting for more. Returns whether the other end is closed. A process that the mutant has
+ * started may write, too, and one FAILED is enough. */
+static bool read_verdict(int pipe_end, char *verdict) {
+    char got;
+    while (1) {
+        const ssize_t length = read(pipe_end, &got, 1);
+        if (length == 0) return TRUE;
+        if (length < 0 && errno != EINTR) return FALSE;
+        if (length == 1 && *verdict != FAILED) *verdict = got;
+    }
+}
+
+/* What to call a mutant that does not have to go on, or NULL */
+static const char *early_result(char verdict, struct timeval *start) {
+    if (verdict == FAILED || stopped_by) return "killed";
+    if (verdict == ENDLESS || elapsed_since(start) >= wall_limit) return "timeout";
+    return NULL;
+}
+
+/* What to call a mutant that has ended. It writes SURVIVED at the end of a test that has passed. Anything else is a
  * failure: it may also run another program, which would end with a success. */
+static const char *final_result(char verdict, int status) {
+    if (verdict == ENDLESS || (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM)) return "timeout";
+    return verdict == SURVIVED ? "survived" : "killed";
+}
+
+/* Waits for the child, or stops it */
 static const char *result_of(pid_t child, int pipe_end) {
     struct pollfd wanted;
     struct timeval start;
@@ -352,26 +377,16 @@ static const char *result_of(pid_t child, int pipe_end) {
     gettimeofday(&start, NULL);
     while (1) {
         const pid_t ended = waitpid(child, &status, WNOHANG);
-        if (wanted.revents || ended == child) {
-            char got;
-            /* Not blocking. Also a process that the mutant has started may write FAILED. */
-            while (!is_closed) {
-                const ssize_t length = read(pipe_end, &got, 1);
-                if (length == 1) { if (verdict != FAILED) verdict = got; }
-                else if (length == 0) is_closed = TRUE;
-                else if (errno != EINTR) break;
-            }
-        }
+        const char *early;
+        if (!is_closed && (wanted.revents || ended == child)) is_closed = read_verdict(pipe_end, &verdict);
         if (ended == child) break;
-        if (verdict == FAILED || stopped_by) { end_all(child); return "killed"; }
-        if (verdict == ENDLESS) { end_all(child); return "timeout"; }
-        if (elapsed_since(&start) >= wall_limit) { end_all(child); return "timeout"; }
+        early = early_result(verdict, &start);
+        if (early) { end_all(child); return early; }
         if (is_closed || verdict) poll(NULL, 0, 1);
         else { wanted.revents = 0; poll(&wanted, 1, 50); }
     }
     kill(-child, SIGKILL); /* what it has started, and did not wait for */
-    if (verdict == ENDLESS || (WIFSIGNALED(status) && WTERMSIG(status) == SIGVTALRM)) return "timeout";
-    return verdict == SURVIVED ? "survived" : "killed";
+    return final_result(verdict, status);
 }
 
 /* A mutant could not wait for the processes that the test has started, as they are not its own */
@@ -594,11 +609,31 @@ static bool take(point_t *point, int choice) {
     return FALSE;
 }
 
+/* Tries the mutants that make a difference here. Returns whether this process is one of them now. */
+static bool try_choices(pTHX_ OP *op, point_t *point) {
+    int choice, left = 0;
+    for (choice = 0; choice < point->count; choice++) {
+        if (is_stopping || point->choices[choice].done) continue;
+        if (!differs(aTHX_ point, point->choices[choice].what)) left++;
+        else if (has_children()) {
+            report_blocked(point, choice);
+            left++;
+        }
+        else if (take(point, choice) && try_mutation(aTHX_ point, choice)) return TRUE;
+    }
+    if (!left) op->op_ppaddr = PL_ppaddr[point->type];
+    return FALSE;
+}
+
+static void report_reached(point_t *point) {
+    if (!point->reached) report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(point - points));
+    point->reached = TRUE;
+}
+
 static OP *pp_point(pTHX) {
     OP *op = PL_op;
     const UV index = *slot_of(op);
     point_t *point;
-    int choice, left = 0;
     if (!index) croak("Test2::Mutation: an op without a point");
     point = &points[index - 1];
 
@@ -607,22 +642,15 @@ static OP *pp_point(pTHX) {
         if (!is_mutant && point->count) report("elsewhere\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1));
         op->op_ppaddr = PL_ppaddr[point->type];
     }
-    else if (point->count && !is_stopping) {
-        if (!point->reached) { point->reached = TRUE; report("reached\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1)); }
-        if (is_recording && (!record(aTHX_ point) || split(aTHX))) return PL_ppaddr[point->type](aTHX);
-        for (choice = 0; choice < point->count; choice++) {
-            if (is_stopping || point->choices[choice].done) continue;
-            if (!differs(aTHX_ point, point->choices[choice].what)) left++;
-            else if (has_children()) {
-                report_blocked(point, choice);
-                left++;
-            }
-            else if (take(point, choice) && try_mutation(aTHX_ point, choice)) return op->op_ppaddr(aTHX);
-        }
-        if (!left) op->op_ppaddr = PL_ppaddr[point->type];
-    }
     /* Nothing to change here. As long as the file is compiled, the choices are not known, and the op stays as it is. */
-    else if (!point->count && !collecting) op->op_ppaddr = PL_ppaddr[point->type];
+    else if (!point->count) {
+        if (!collecting) op->op_ppaddr = PL_ppaddr[point->type];
+    }
+    else if (!is_stopping) {
+        report_reached(point);
+        if (is_recording && (!record(aTHX_ point) || split(aTHX))) return PL_ppaddr[point->type](aTHX);
+        if (try_choices(aTHX_ op, point)) return op->op_ppaddr(aTHX);
+    }
     return PL_ppaddr[point->type](aTHX);
 }
 
