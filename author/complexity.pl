@@ -8,8 +8,6 @@
 #
 # An exception that is not needed any more fails, too. On GitHub Actions, the summary gets the most complex functions.
 use v5.36;
-use File::Basename qw(basename);
-use File::Copy qw(copy);
 use File::Temp ();
 use JSON::PP qw(decode_json);
 
@@ -22,16 +20,49 @@ sub lines_of (@command) {
     return @lines;
 }
 
-# cccc knows a file by its extension, which a command does not have
+# cccc knows a file by its extension, which a command does not have, and it does not know XS
 my $directory = File::Temp->newdir;
 my %original;
-for my $script (glob 'script/*') {
-    my $copy = "$directory/" . basename($script) . '.pl';
-    copy($script, $copy) or die "$script: $!\n";
-    $original{$copy} = $script;
+for my $path (glob('script/*'), map { s/\n//r } lines_of(qw(git ls-files --cached --others --exclude-standard *.xs))) {
+    my $is_xs = $path =~ /\.xs\z/;
+    my $copy  = "$directory/" . ($path =~ s{/}{-}gr) . ($is_xs ? '.c' : '.pl');
+    write_file($copy, $is_xs ? c_of(read_file($path)) : read_file($path));
+    $original{$copy} = $path;
 }
 
 my @paths = ('.', sort keys %original);
+
+sub read_file ($path) {
+    open my $in, '<:raw', $path or die "$path: $!\n";
+    local $/;
+    return scalar <$in>;
+}
+
+sub write_file ($path, $content) {
+    open my $out, '>:raw', $path or die "$path: $!\n";
+    print $out $content;
+    close $out or die "$path: $!\n";
+    return;
+}
+
+# The C code of an .xs file, with everything on the same line as there
+sub c_of ($xs) {
+    # The macros for threads have no comma after them, or are no expression
+    $xs =~ s/\b([ap]THX)(_?)\b/$2 ? ' ' x 5 : $1 eq 'pTHX' ? 'void' : ' ' x 4/ge;
+    my ($c, $functions) = split /^(?=MODULE\s*=)/m, $xs, 2;
+    return $c if !defined $functions;
+
+    # After MODULE a function ends at the empty line before the next one, and has parts with a name instead of braces
+    my @paragraphs = split /(\n\n+(?=\S))/, $functions;
+    for (@paragraphs) {
+        next if !/\S/;
+        if (!s/\A(\S.*\n\w+\(.*\))[ \t]*\n/$1 {\n/) { s/.+//g; next }
+        s{^[ \t]*OUTPUT:.*}{$& =~ s/.+//gr}mse;
+        s/^[ \t]*(?:PREINIT|INIT|CODE|PPCODE|CLEANUP):[ \t]*$//mg;
+        s/\n*\z/}$&/;
+    }
+    return join '', $c, @paragraphs, "\n";
+}
 
 if (my $summary = $ENV{GITHUB_STEP_SUMMARY}) {
     my $table = join '', lines_of(qw(cccc --top-cognitive 10 --format table), @paths);
