@@ -67,7 +67,7 @@ __END__
 
 =head1 NAME
 
-test2-mutation - Find what the tests do not notice
+test2-mutation - Run mutation testing on Perl modules
 
 =head1 SYNOPSIS
 
@@ -139,8 +139,42 @@ Also shows the mutants that the tests have noticed.
 
 =back
 
+=head1 OUTPUT
+
+It prints each mutant that the tests do not kill, and a summary. L<Test2::Mutation/DESCRIPTION> has an example. Each
+mutant has one of these statuses:
+
+=over 4
+
+=item killed
+
+A test has failed, as it should.
+
+=item timeout
+
+The mutant does not end, such as in a loop. This counts as killed.
+
+=item survived
+
+The mutated code has run, and no test has failed. Add a test, or remove code that does not matter. When the mutant does
+the same as the original code, leave it.
+
+=item not reached
+
+No test runs this code. Another program that a test starts, such as a second C<perl>, does not count.
+
+=item not tried
+
+This code only runs in a child process of a test, or while there is one. A mutant cannot be tried there.
+
+=back
+
+A mutated operator keeps its operands. In C<$x && $y && $z>, the first C<&&> becomes C<($x || $y) && $z>.
+
 =head1 EXIT STATUS
 
-0 when the tests notice all the mutants, 1 when they do not or do not load one of the files, and 2 when a test could not be used.
+    0    All mutants are killed
+    1    A mutant is not killed, or no test loads one of the modules
+    2    A test cannot be used, or something else is wrong, such as an option
 
 =cut

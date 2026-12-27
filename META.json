@@ -1,5 +1,5 @@
 {
-   "abstract" : "Find what the tests do not notice",
+   "abstract" : "Fast mutation testing for Perl",
    "author" : [
       "kobaken <kentafly88@gmail.com>"
    ],
