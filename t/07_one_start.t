@@ -5,13 +5,13 @@ use Test2::V0;
 use lib 't/lib';
 use Project qw(mutate statuses);
 use File::Temp ();
-use Test2::Mutation;
+use Test2::Mutation::Pool;
 
 my $starts = 0;
 {
     no warnings 'redefine';
-    my $run_test = \&Test2::Mutation::_run_test;
-    *Test2::Mutation::_run_test = sub { $starts++; $run_test->(@_) };
+    my $start = \&Test2::Mutation::Pool::_start;
+    *Test2::Mutation::Pool::_start = sub { $starts++; $start->(@_) };
 }
 
 # How often perl has started, and the statuses

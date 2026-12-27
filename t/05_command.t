@@ -62,22 +62,24 @@ subtest 'when it is told to stop' => sub {
         'without a mutation, and ignored' => ['1', q($SIG{TERM} = 'IGNORE';)],
         'in a mutant, and ignored'        => ['!My::f(1)', q($SIG{TERM} = 'IGNORE';)],
         'in a mutant, and blocked'        => ['!My::f(1)', q(use POSIX (); POSIX::sigprocmask(POSIX::SIG_BLOCK, POSIX::SigSet->new(POSIX::SIGTERM));)],
+        'in two tests'                    => ['!My::f(1)', undef, '-j2'],
     );
     for my $when (sort keys %when) {
-        my ($is_waiting, $before) = $when{$when}->@*;
+        my ($is_waiting, $before, @options) = $when{$when}->@*;
+        my @tests = @options ? qw(my your) : 'my';
         for my $signal ($before ? 'TERM' : qw(INT TERM HUP)) {
             my $project = File::Temp->newdir;
             mkdir "$project/$_" or die $! for qw(lib t tmp);
             write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
-            write_file("$project/t/my.t", <<~PERL);
+            write_file("$project/t/$_.t", <<~PERL) for @tests;
                 use Test2::V0;
                 use My;
                 @{[$before // '']}
                 if ($is_waiting) {
-                    open my \$out, '>', 'new' or die;
+                    open my \$out, '>', "new-\$\$" or die;
                     print \$out join ' ', \$\$, getppid;
                     close \$out;
-                    rename 'new', 'processes';
+                    rename "new-\$\$", 'processes-$_';
                     sleep 30;
                 }
                 ok 1;
@@ -92,17 +94,17 @@ subtest 'when it is told to stop' => sub {
                 $SIG{$signal}  = 'DEFAULT';
                 open STDOUT, '>', "$project/output" or die $!;
                 open STDERR, '>&', \*STDOUT or die $!;
-                exec $^X, $script;
+                exec $^X, $script, @options;
             }
-            wait_until(20, sub { -e "$project/processes" }) or diag read_file("$project/output");
+            wait_until(20, sub { !grep { !-e "$project/processes-$_" } @tests }) or diag read_file("$project/output");
             kill $signal => $pid;
             # The test would take 30 seconds, and a mutant 5
             my $status;
             wait_until(4.5, sub { waitpid($pid, POSIX::WNOHANG) && defined($status = $?) }) or kill KILL => $pid;
             is $status && $status & 127, { INT => 2, TERM => 15, HUP => 1 }->{$signal}, "SIG$signal $when: it ends by the signal";
 
-            my @processes = grep { $_ != $$ } split / /, read_file("$project/processes");
-            ok wait_until(0.5, sub { !kill 0 => @processes }), 'and so does the test' or kill KILL => @processes;
+            my @processes = grep { $_ != $$ } map { split / /, read_file("$project/processes-$_") } @tests;
+            ok wait_until(0.5, sub { !kill 0 => @processes }), 'and so does each test' or kill KILL => @processes;
             is [glob "$project/tmp/*"], [], 'no file is left';
         }
     }

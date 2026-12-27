@@ -44,6 +44,9 @@ The steps:
 4. When there is nothing left to try, `op_ppaddr` is the one of the op again. The rest of the test runs at
    full speed.
 
+With `-j` several test files run at the same time. This does not change what happens in each of them, only the order.
+A mutant that two of them try at the same time is tried twice.
+
 ## In the child that records
 
 - It is not the process that the test has started in, but it should do the same. So Test2 sees the number of the parent
@@ -98,13 +101,14 @@ The steps:
 - `t/03_random.t` makes expressions at random, and computes for each mutant whether the test can notice.
 - `t/04_situations.t` has what may go wrong with processes, files, signals and modules loaded late.
 - `t/06_less_work.t` has what is left out to be quick, and what `--exact` finds then.
+- `t/08_jobs.t` runs several test files at the same time, and expects the same.
 - `t/07_one_start.t` counts how often perl starts. Without that, starting again would hide what goes wrong in the
   child that records.
 - `author/compare.pl` does the same as the first one for any distribution.
 
 ## Not done yet
 
-- Several test files at the same time.
+- A single test file in several processes at the same time.
 - A comment to leave out a mutant that does the same as the original.
 - Reports for other tools, such as the format of
   [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements).
