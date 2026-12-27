@@ -6,7 +6,7 @@
 #     # complexity: 26, all the cases are easier to compare in one place
 #     /* complexity: 26, the same in C */
 #
-# An exception that is not needed any more fails, too.
+# An exception that is not needed any more fails, too. On GitHub Actions, the summary gets the most complex functions.
 use v5.36;
 use File::Basename qw(basename);
 use File::Copy qw(copy);
@@ -31,15 +31,25 @@ for my $script (glob 'script/*') {
     $original{$copy} = $script;
 }
 
+my @paths = ('.', sort keys %original);
+
+if (my $summary = $ENV{GITHUB_STEP_SUMMARY}) {
+    my $table = join '', lines_of(qw(cccc --top-cognitive 10 --format table), @paths);
+    $table =~ s/\Q$_\E/$original{$_}/g for keys %original;
+    open my $out, '>>', $summary or die "$summary: $!\n";
+    print $out "```\n$table```\n";
+    close $out or die "$summary: $!\n";
+}
+
 my (%exception, @problems);
 for (lines_of(qw(git grep --untracked -nE), '^[[:space:]]*(#|/\*) complexity:')) {
     my ($path, $line, $text) = /\A(.+?):(\d+):(.*)/ or next;
-    my ($most, $reason) = $text =~ m{complexity:\s*(\d+),\s*(\w.*?)\s*(?:\*/)?\s*\z};
-    if   ($reason) { $exception{$path}{ $line + 1 } = { most => $most, reason => $reason } }
+    my ($most, $reason) = $text =~ s{\s*\*/\s*\z}{}r =~ /complexity:\s*(\d+),\s*(\S.*)/;
+    if   (defined $reason) { $exception{$path}{ $line + 1 } = { most => $most, reason => $reason } }
     else           { push @problems, "$path:$line: an exception needs a number and a reason, like \"complexity: 26, because\"" }
 }
 
-my $report = decode_json(join '', lines_of('cccc', '--violations', '.', sort keys %original));
+my $report = decode_json(join '', lines_of('cccc', '--violations', @paths));
 for my $file ($report->{files}->@*) {
     my $path = $original{ $file->{path} } // $file->{path} =~ s{\A\./}{}r;
     for my $function ($file->{functions}->@*) {

@@ -19,11 +19,4 @@ jobs:
         with:
           version: v1.10.3
           verify-attestation: true
-      # The ones to look at first, also when all are within the limit
-      - run: |
-          {
-            echo '```'
-            cccc --top-cognitive 10 --format table . || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
       - run: perl author/complexity.pl
