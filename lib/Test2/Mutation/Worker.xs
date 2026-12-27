@@ -79,6 +79,27 @@ static IV       cpu_limit, wall_limit;  /* in milliseconds */
 static IV       recorder_limit;     /* the same */
 static peep_t   previous_peep;
 
+/* An op may run millions of times, and on Linux it takes longer to ask the system for the number of the process than
+ * to run the op. So it is kept in memory that the system clears in a new process, however that has started. */
+static pid_t *known_process;
+
+static void remember_process(void) {
+#ifdef MADV_WIPEONFORK
+    const size_t size = (size_t)sysconf(_SC_PAGESIZE);
+    void *page = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (page == MAP_FAILED) return;
+    /* Some emulators accept any advice, and ignore it */
+    if (madvise(page, size, -1) == 0 || madvise(page, size, MADV_WIPEONFORK) != 0) munmap(page, size);
+    else known_process = (pid_t *)page;
+#endif
+}
+
+static pid_t this_process(void) {
+    if (!known_process) return getpid();
+    if (!*known_process) *known_process = getpid();
+    return *known_process;
+}
+
 /* ---- Points ---- */
 
 static UV *slot_of(const OP *op) {
@@ -93,7 +114,7 @@ static void add_point(OP *op) {
     point = &points[point_count++];
     Zero(point, 1, point_t);
     point->op = op; point->next = op->op_next; point->type = op->op_type;
-    point->owner = getpid();
+    point->owner = this_process();
     point->visits = point->last_subtest = UNKNOWN;
     if (point_count * 2 >= slot_count) {
         Size_t i;
@@ -205,7 +226,7 @@ static OP *pp_mutated(pTHX) {
     /* A loop that never ends is found by counting, long before the clock would. In a process that the test has
      * started the number means nothing: nobody has counted there without the mutation. */
     if (visits_left != UNKNOWN && visits_left-- == 0) {
-        if (getpid() == mutant) { tell(ENDLESS); _exit(1); }
+        if (this_process() == mutant) { tell(ENDLESS); _exit(1); }
         visits_left = UNKNOWN;
     }
     if (current < 0) {
@@ -251,7 +272,7 @@ static bool is_comparing_processes(pTHX) {
 
 static int get_process_number(pTHX_ SV *sv, MAGIC *mg) {
     const int result = PL_magic_vtables[want_vtbl_sv].svt_get(aTHX_ sv, mg);
-    if (getpid() == disguised && is_comparing_processes(aTHX)) sv_setiv(sv, (IV)original);
+    if (this_process() == disguised && is_comparing_processes(aTHX)) sv_setiv(sv, (IV)original);
     return result;
 }
 
@@ -260,7 +281,7 @@ static void hide_process(pTHX) {
     process_number_gv = gv_fetchpvs("$", GV_ADD, SVt_PV);
     magic = mg_find(GvSV(process_number_gv), PERL_MAGIC_sv);
     if (!magic) croak("Test2::Mutation: $$ is not magical");
-    disguised = getpid();
+    disguised = this_process();
     process_number = PL_magic_vtables[want_vtbl_sv];
     process_number.svt_get = get_process_number;
     magic->mg_virtual = &process_number;
@@ -288,7 +309,7 @@ static void become_mutant(pTHX_ const point_t *point, int what) {
     visits_left  = point->visits == UNKNOWN ? UNKNOWN : ENOUGH_VISITS + 100 * point->visits;
     last_subtest = point->last_subtest;
     is_mutant = TRUE;
-    mutant = getpid();
+    mutant = this_process();
     current = what;
     Zero(&limit, 1, struct itimerval);
     limit.it_value.tv_sec = cpu_limit / 1000; limit.it_value.tv_usec = (cpu_limit % 1000) * 1000;
@@ -514,7 +535,7 @@ static bool split(pTHX) {
     if (child < 0) return TRUE;
     if (child == 0) {
         put_back(&kept, TRUE);
-        parent = getpid();
+        parent = this_process();
         hide_process(aTHX);
         call_worker(aTHX_ "Test2::Mutation::Worker::_in_recorder", 0, 0);
         RESTORE_ERRNO;
@@ -582,7 +603,7 @@ static OP *pp_point(pTHX) {
     point = &points[index - 1];
 
     /* In a mutant, and in a process that the test itself has started. What fails there is seen elsewhere. */
-    if (getpid() != parent) {
+    if (this_process() != parent) {
         if (!is_mutant && point->count) report("elsewhere\t%d.%" UVuf "\n", (int)point->owner, (UV)(index - 1));
         op->op_ppaddr = PL_ppaddr[point->type];
     }
@@ -616,7 +637,8 @@ _setup(const char *path, bool is_first, IV limit)
     can_split = limit > 0; recorder_limit = limit;
     report_path = savepv(path);
     if (fstat(1, &output) != 0) croak("STDOUT: %s", strerror(errno));
-    parent = original = getpid();
+    remember_process();
+    parent = original = this_process();
     previous_peep = PL_peepp; PL_peepp = on_peep;
 
 void
@@ -677,7 +699,7 @@ _aim(UV index, ...)
     }
     point->count = items - 1;
     /* A process that has started meanwhile reports the points as its own */
-    point->owner = getpid();
+    point->owner = this_process();
 
 void
 _expect(UV index, IV visits, int last)
@@ -731,7 +753,7 @@ _is_recording()
 bool
 _is_parent()
   CODE:
-    RETVAL = getpid() == parent;
+    RETVAL = this_process() == parent;
   OUTPUT:
     RETVAL
 
