@@ -5,6 +5,46 @@ Test2::Mutation - Find what the tests do not notice
 
 # SYNOPSIS
 
+In the directory of a distribution:
+
+```
+# Change the modules in lib, one operator at a time, and run the tests in t
+test2-mutation
+
+# Only this module, with all tests or with one of them
+test2-mutation lib/Price.pm
+test2-mutation -t t/price.t lib/Price.pm
+
+# Only the lines that a branch has changed
+git diff --merge-base main | test2-mutation --in-diff -
+
+# Up to four processes at the same time
+test2-mutation -j 4
+
+# The modules in blib, for XS, after ./Build or make
+test2-mutation -b
+
+# Also show what the tests have noticed
+test2-mutation -v
+```
+
+[test2-mutation](https://metacpan.org/pod/test2-mutation) has all the options.
+
+# DESCRIPTION
+
+Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
+the code a little, and runs the tests again. When none fails, either a test is missing, or the code
+does not matter.
+
+This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
+nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works) and ["HOW LONG IT TAKES"](#how-long-it-takes).
+
+The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
+
+**This is an experiment.** What it prints and its interface will change.
+
+# EXAMPLE
+
 With this `lib/Price.pm`:
 
 ```perl
@@ -40,53 +80,11 @@ lib/Price.pm:6:37: >= -> >  survived
 Nobody would know if a coupon alone gave the discount, as no test has a small order with one. And no
 test has an order of exactly 5000.
 
-# USAGE
-
-In the directory of a distribution, this changes the modules in `lib` one operator at a time, and runs the tests in `t`:
-
-```
-test2-mutation
-```
-
-More often it is only about a part of them:
-
-```
-test2-mutation lib/Price.pm                  # this module, with all tests
-test2-mutation -t t/price.t lib/Price.pm     # this module, with one of the tests
-```
-
-For a branch or a pull request, only the lines of a diff:
-
-```
-git diff --merge-base main | test2-mutation --in-diff -
-```
-
-These go with any of them:
-
-```
-test2-mutation -j 4     # up to four processes at the same time
-test2-mutation -b       # the modules in blib, for XS, after ./Build or make
-test2-mutation -v       # also shows what the tests have noticed
-```
-
-It prints each change that no test has noticed. There are three things to do about one: write a test that fails with it,
-remove code that does not matter, or leave it when both versions do the same.
+There are three things to do about such a change: write a test that fails with it, remove code that does not matter, or
+leave it when both versions do the same.
 
 The exit status is 0 when the tests notice everything, 1 when they do not or no test loads one of the modules, and 2 when a
-test could not be used, so it also works in CI. [test2-mutation](https://metacpan.org/pod/test2-mutation) has all the options.
-
-# DESCRIPTION
-
-Coverage tells which code the tests run, not whether they check what it does. Mutation testing changes
-the code a little, and runs the tests again. When none fails, either a test is missing, or the code
-does not matter.
-
-This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
-nothing is compiled twice and only the end of a test runs again: see ["HOW IT WORKS"](#how-it-works) and ["HOW LONG IT TAKES"](#how-long-it-takes).
-
-The files are never written to. The places come from [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap).
-
-**This is an experiment.** What it prints and its interface will change.
+test could not be used, so it also works in CI.
 
 # STATUSES
 
