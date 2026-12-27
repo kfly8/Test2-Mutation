@@ -69,6 +69,7 @@ subtest '--in-diff' => sub {
     is with_diff("+++ b/lib/Price.pm\n@@ -0,0 +1 @@\n+package Price;\n"), ["The diff changes nothing that could have a mutant.\n", '', 0], 'one without';
     is with_diff(''), ["The diff changes nothing that could have a mutant.\n", '', 0], 'no change';
     is with_diff("lib/Price.pm\n"), ['', "test2-mutation: not a unified diff\n", 2], 'something else';
+    is [command('eg/price', '--in-diff', 'lib')], ['', "test2-mutation: lib: Is a directory\n", 2], 'a directory';
     is [command('eg/price', '--in-diff', 'none.diff')], ['', "test2-mutation: none.diff: No such file or directory\n", 2], 'no such file';
 };
 

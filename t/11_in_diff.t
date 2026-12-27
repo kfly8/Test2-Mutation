@@ -4,7 +4,7 @@ use Test2::V0;
 
 use lib 't/lib';
 use Project qw(mutate statuses);
-use Test2::Mutation::Diff qw(changed_lines);
+use Test2::Mutation::Diff qw(read_diff);
 
 my $module = <<'PERL';
 package My; use v5.38;
@@ -33,10 +33,12 @@ index 4e1c0f7..d1f3a55 100644
  1;
 DIFF
 
+my sub file ($lines, @paths) { return { paths => \@paths, lines => $lines } }
+
 subtest 'the lines of a diff' => sub {
-    is changed_lines(''), {}, 'nothing has changed';
-    is changed_lines($diff), { 'b/lib/My.pm' => { 4 => '    return $n > 5;' } }, 'a changed line';
-    is changed_lines(<<'DIFF'), { 'b/lib/A.pm' => { 2 => '-- two', 3 => '', 11 => '++ eleven' }, 'b/lib/New.pm' => { 1 => 'one' } }, 'several hunks and files';
+    is read_diff(''), [], 'nothing has changed';
+    is read_diff($diff), [file({ 4 => '    return $n > 5;' }, 'b/lib/My.pm', 'lib/My.pm')], 'a changed line';
+    is read_diff(<<'DIFF'), [file({ 2 => '-- two', 3 => '', 11 => '++ eleven' }, 'b/lib/A.pm', 'lib/A.pm'), file({ 1 => 'one' }, 'b/lib/New.pm', 'lib/New.pm')], 'several hunks and files';
 diff --git a/lib/A.pm b/lib/A.pm
 --- a/lib/A.pm
 +++ b/lib/A.pm
@@ -66,13 +68,34 @@ new file mode 100644
 diff --git a/logo.png b/logo.png
 Binary files a/logo.png and b/logo.png differ
 DIFF
-    is changed_lines("--- old/A.pm\t2026-01-01 00:00:00\n+++ new/A.pm\t2026-01-02 00:00:00\n\@\@ -1,2 +1,3 \@\@\n one\n\n+three\n"),
-        { 'new/A.pm' => { 3 => 'three' } }, 'the times of diff -u, and an empty line without its space';
-    is changed_lines(qq{+++ "b/lib/\\303\\251\\t\\"\\\\.pm"\n\@\@ -0,0 +1 \@\@\n+one\n}), { qq{b/lib/\xc3\xa9\t"\\.pm} => { 1 => 'one' } }, 'a quoted path';
+    is read_diff("--- A.pm\t2026-01-01 00:00:00\n+++ A.pm\t2026-01-02 00:00:00\n\@\@ -1,2 +1,3 \@\@\n one\n+two\n\n"),
+        [file({ 2 => 'two' }, 'A.pm')], 'the times of diff -u, and an empty line at the end without its space';
+    is read_diff(qq{+++ "b/lib/\\303\\251\\t\\"\\\\.pm"\n\@\@ -0,0 +1 \@\@\n+one\n}), [file({ 1 => 'one' }, map { qq{$_\xc3\xa9\t"\\.pm} } 'b/lib/', 'lib/')], 'a quoted path';
+    is scalar read_diff("$diff-- \n2.55.0\n\nFrom 1234 Mon Sep 17 00:00:00 2001\nSubject: another one\n\n+ this\n+ that\n---\n$diff")->@*, 2, 'the messages of git format-patch';
+};
 
-    like dies { changed_lines("lib/My.pm\n") }, qr/^not a unified diff$/, 'a list of files';
-    like dies { changed_lines($diff =~ s/ 1;\n\z//r) }, qr/^the diff ends in the middle of a hunk$/, 'only a part of it';
-    like dies { changed_lines("diff --cc lib/A.pm\n--- a/lib/A.pm\n+++ b/lib/A.pm\n\@\@\@ -1,1 -1,1 +1,1 \@\@\@\n++one\n") }, qr/^the diff of a merge /, 'a merge';
+subtest 'the paths of a diff' => sub {
+    my sub paths ($old, $new) { return read_diff("--- $old\n+++ $new\n\@\@ -0,0 +1 \@\@\n+one\n")->[0]{paths} }
+    is paths('a/lib/A.pm', 'b/lib/A.pm'),     ['b/lib/A.pm', 'lib/A.pm'],     'git diff';
+    is paths('i/lib/A.pm', 'w/lib/A.pm'),     ['w/lib/A.pm', 'lib/A.pm'],     'git diff with other letters';
+    is paths('a/lib/A.pm', 'b/lib/B.pm'),     ['b/lib/B.pm', 'lib/B.pm'],     'another name';
+    is paths('/dev/null', 'b/lib/A.pm'),      ['b/lib/A.pm', 'lib/A.pm'],     'a new file';
+    is paths('old/lib/A.pm', 'new/lib/A.pm'), ['new/lib/A.pm', 'lib/A.pm'],   'diff -r';
+    is paths('eg/lib/A.pm', 'eg/lib/A.pm'),   ['eg/lib/A.pm'],                'git diff --no-prefix';
+    is paths('/dev/null', 'eg/lib/A.pm'),     ['eg/lib/A.pm'],                'a new file without a prefix';
+    is paths('b/lib/A.pm', 'b/lib/A.pm'),     ['b/lib/A.pm'],                 'a directory like a prefix';
+};
+
+subtest 'what cannot be read' => sub {
+    my $header = "--- a/lib/A.pm\n+++ b/lib/A.pm\n";
+    like dies { read_diff("lib/My.pm\n") }, qr/^not a unified diff$/, 'a list of files';
+    like dies { read_diff($diff =~ s/ 1;\n\z//r) }, qr/^the diff ends in the middle of a hunk$/, 'only a part of it';
+    like dies { read_diff("$header\@\@ -1 +1") }, qr/^not a unified diff: \@\@ -1 \+1$/, 'only a part of the first line of a hunk';
+    like dies { read_diff("\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff$/, 'no path';
+    like dies { read_diff("diff A.pm B.pm\n\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff: \@\@/, 'no path after a line of diff';
+    like dies { read_diff("$header\@\@ -1 +1 \@\@\n-one\n+two\n+three\n") }, qr/^not a unified diff: \+three$/, 'more lines than the hunk has';
+    like dies { read_diff("$header\@\@ -1 +1,2 \@\@\n one\n two\n") }, qr/^the diff has a hunk with too many lines$/, 'more of the old lines';
+    like dies { read_diff("diff --cc lib/A.pm\n$header\@\@\@ -1,1 -1,1 +1,1 \@\@\@\n++one\n") }, qr/^the diff of a merge /, 'a merge';
 };
 
 subtest 'only these are changed' => sub {
@@ -81,7 +104,7 @@ subtest 'only these are changed' => sub {
         is statuses(mutate(@files, { in_diff => $diff, jobs => $jobs })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], "with one, and jobs => $jobs";
     }
     is statuses(mutate(@files, { in_diff => $diff, exact => 1 })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], 'exact';
-    is statuses(mutate(@files, { in_diff => $diff =~ s{b/lib}{lib}r })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], 'a path without a prefix';
+    is statuses(mutate(@files, { in_diff => $diff =~ s{(?<=[-+] )[ab]/}{}gr })), ['4:14 > -> >= survived', '4:14 > -> <= killed'], 'a path without a prefix';
 };
 
 subtest 'the files of a diff' => sub {
@@ -99,6 +122,10 @@ subtest 'the files of a diff' => sub {
 
     like dies { mutate(@files, { in_diff => $diff =~ s/^\+    return \$n > 5;$/+    return \$n > 6;/mr }) },
         qr{^lib/My\.pm:4: the diff has another line here}, 'the diff of another version';
+    like dies { mutate(@files, { in_diff => "+++ b/lib/My.pm\n\@\@ -7,0 +8 \@\@\n+\n" }) }, qr{^lib/My\.pm:8: }, 'a line after the last one';
+    is mutate(@files, 'eg/lib/My.pm' => $module, { in_diff => $diff =~ s{(?<=[-+] )[ab]/}{eg/}gr }), \%nothing, 'the same name in another directory';
+    is scalar mutate(@files, { in_diff => $diff . "--- a/lib/My.pm\n+++ b/lib/My.pm\n\@\@ -1,0 +2 \@\@\n+sub first (\$n) { return \$n + 1 }\n" })->{mutants}->@*, 3,
+        'a file that is there twice';
     my $windows = $module =~ s/\n/\r\n/gr;
     is scalar mutate('lib/My.pm' => $windows, 't/my.t' => $test, { in_diff => $diff })->{mutants}->@*, 2, 'lines that end as on Windows';
 };

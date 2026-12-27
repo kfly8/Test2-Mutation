@@ -5,7 +5,7 @@ use File::Find ();
 use File::Spec ();
 use File::Temp ();
 use List::Util qw(min);
-use Test2::Mutation::Diff qw(changed_lines);
+use Test2::Mutation::Diff qw(read_diff);
 use Test2::Mutation::Marks;
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
@@ -36,24 +36,25 @@ sub new ($class, %options) {
     die "No test to run\n"      if !$self->{tests}->@*;
     die "$self->{jobs}: not a number of jobs\n" if $self->{jobs} !~ /\A[1-9][0-9]*\z/;
     for my $path ($self->{files}->@*, $self->{tests}->@*) { die "$path: no such file\n" if !-f $path }
-    $self->_look_only_at(changed_lines($options{in_diff})) if defined $options{in_diff};
+    $self->_look_only_at(read_diff($options{in_diff})) if defined $options{in_diff};
     return $self;
 }
 
 # The files may be left without any
 sub _look_only_at ($self, $changed) {
     my %is_file = map { $_ => 1 } $self->{files}->@*;
-    $self->{lines} = \my %lines;
-    for my $path (sort keys %$changed) {
-        # "git diff" writes b/lib/Price.pm
-        my ($file) = grep { $is_file{$_} } $path, $path =~ s{\A[^/]+/}{}r or next;
-        my @source = split /\n/, _read_file($file);
-        for my $number (sort { $a <=> $b } keys $changed->{$path}->%*) {
-            next if ($source[ $number - 1 ] // '') =~ s/\r\z//r eq $changed->{$path}{$number} =~ s/\r\z//r;
-            die "$file:$number: the diff has another line here, so it is not about this version\n";
+    my %lines;
+    for my $change (@$changed) {
+        my ($path) = grep { $is_file{$_} } $change->{paths}->@* or next;
+        my @source = split /\n/, _read_file($path) =~ s/\n\z//r, -1;
+        for my $number (sort { $a <=> $b } keys $change->{lines}->%*) {
+            my $line = $source[ $number - 1 ];
+            die "$path:$number: the diff has another line here, so it is not about this version\n"
+                if !defined $line || $line =~ s/\r\z//r ne $change->{lines}{$number} =~ s/\r\z//r;
+            $lines{$path}{$number} = 1;
         }
-        $lines{$file} = [sort { $a <=> $b } keys $changed->{$path}->%*];
     }
+    $self->{lines} = { map { $_ => [sort { $a <=> $b } keys $lines{$_}->%*] } keys %lines };
     $self->{files} = [grep { $lines{$_} } $self->{files}->@*];
     return;
 }

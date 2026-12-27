@@ -3,36 +3,46 @@ use v5.38;
 
 use Exporter qw(import);
 
-our @EXPORT_OK = qw(changed_lines);
+our @EXPORT_OK = qw(read_diff);
 
-# The lines that a unified diff adds or changes: { path => { number => content } } with the paths of the diff.
+# The files of a unified diff, with the lines that it adds or changes:
+# { paths => [what the file may be called, the first one that exists], lines => { number => content } }.
 # What is not understood is an error, as it would look like a change without mutants.
-sub changed_lines ($diff) {
-    my %changed;
-    my ($path, $number);
+sub read_diff ($diff) {
+    my (@files, $old_path, $number, $is_after_hunk);
     my ($old_left, $new_left) = (0, 0);
     die "not a unified diff\n" if $diff =~ /\S/ && $diff !~ /^(?:diff |\+\+\+ )/m;
-    for my $line (split /\n/, $diff) {
+    for my $line (split /\n/, $diff =~ s/\n\z//r, -1) {
         if ($old_left || $new_left) {
             my $kind = $line =~ s/\A([-+\\ ])// ? $1 : ' ';    # some programs remove the space of an empty line
             next if $kind eq '\\';                             # No newline at end of file
-            $changed{$path}{$number} = $line if $kind eq '+' && defined $path;
+            $files[-1]{lines}{$number} = $line if $kind eq '+';
             if ($kind ne '+') { $old_left-- }
             if ($kind ne '-') { $new_left--; $number++ }
             die "the diff has a hunk with too many lines\n" if $old_left < 0 || $new_left < 0;
+            $is_after_hunk = 1;
+        }
+        elsif ($line =~ /\A--- (.*)/) {
+            $old_path = _path_of($1);
         }
         elsif ($line =~ /\A\+\+\+ (.*)/) {
-            $path = _path_of($1);
+            push @files, { paths => [_candidates($old_path, _path_of($1))], lines => {} };
+            ($old_path, $is_after_hunk) = ();
         }
-        elsif ($line =~ /\A@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@/) {
+        elsif (@files && $line =~ /\A@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@/) {
             ($old_left, $number, $new_left) = ($1 // 1, $2, $3 // 1);
         }
         elsif ($line =~ /\A@@@/) {
             die "the diff of a merge has several old versions, and cannot be used\n";
         }
+        elsif ($line =~ /\A@@/ || $is_after_hunk && $line =~ /\A\+/) {
+            die "not a unified diff: $line\n";
+        }
+        # What follows may be the message of the next commit
+        elsif ($line =~ /\A(?:diff |-- \z)/) { $is_after_hunk = 0 }
     }
     die "the diff ends in the middle of a hunk\n" if $old_left || $new_left;
-    return \%changed;
+    return [grep { $_->{lines}->%* } @files];
 }
 
 # What follows "+++ ". Nothing for a file that is gone.
@@ -46,6 +56,16 @@ sub _path_of ($name) {
         $name =~ s/\t.*//;    # the time of the file
     }
     return $name eq '/dev/null' ? undef : $name;
+}
+
+# git writes a/lib/Price.pm and b/lib/Price.pm, or other letters, and "diff -r" two directories. When both are the same,
+# there is nothing in front of the path: eg/lib/Price.pm is not lib/Price.pm.
+sub _candidates ($old, $new) {
+    return if !defined $new;
+    my ($first, $rest) = $new =~ m{\A([^/]+)/(.+)}s;
+    return $new if !defined $rest || defined $old && $old eq $new;
+    my $is_prefix = $first =~ /\A[abciow]\z/ || defined $old && $old =~ m{\A[^/]+/\Q$rest\E\z};
+    return $new, $is_prefix ? $rest : ();
 }
 
 1;
