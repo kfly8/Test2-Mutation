@@ -31,6 +31,14 @@ for my $mutant ($result->{mutants}->@*) {
     if (!%$new) { $count{'not compared'}++; next }
     write_file($path, join '', map { $new->{$_} // $lines[$_ - 1] } 1 .. @lines);
 
+    # Otherwise the tests would fail, as if they had killed it
+    if (system("$^X -Ilib -c \Q$path\E >/dev/null 2>&1") != 0) {
+        $count{'do not compile'}++;
+        print 'does not compile: ', $project->format_mutant($mutant, \@lines);
+        write_file($path, $source);
+        next;
+    }
+
     my $expected = 'survived';
     for my $test (grep { !$is_broken{$_} } $project->{tests}->@*) {
         my $pid = fork // die $!;

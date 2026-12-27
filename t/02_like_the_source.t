@@ -47,7 +47,7 @@ for my $mutant (@mutants) {
     waitpid $pid, 0;
     my $expected = $? == 0 ? 'survived' : ($? & 127) == SIGVTALRM ? 'timeout' : 'killed';
     my $errors   = do { open my $errors, '<', "$directory/errors" or die $!; local $/; <$errors> // '' };
-    unlike $errors, qr/Compilation failed|Undefined subroutine/, 'it compiles';
+    unlike $errors, qr/Compilation failed|Undefined subroutine|construct can be "0"/, 'it compiles, without a new warning';
     my $line     = (split /^/, $source)[$mutant->{line} - 1];
     my $status   = $mutant->{status} eq 'not reached' ? 'survived' : $mutant->{status};
     is $status, $expected, "$mutant->{line}:$mutant->{column} $mutant->{text} -> $mutant->{replacement}"

@@ -50,15 +50,15 @@ is Price::shipping(1000), 500, 'not for a small one';
 `test2-mutation -v` makes three mutants of it. Without `-v`, it does not show the killed ones:
 
 ```
-lib/Price.pm:5:18: survived
+lib/Price.pm:5:19: survived
 -       return $total >= 5000 ? 0 : 500;
 +       return $total > 5000 ? 0 : 500;
 
-lib/Price.pm:5:18: killed
+lib/Price.pm:5:19: killed
 -       return $total >= 5000 ? 0 : 500;
 +       return $total < 5000 ? 0 : 500;
 
-lib/Price.pm:5:26: killed
+lib/Price.pm:5:27: killed
 -       return $total >= 5000 ? 0 : 500;
 +       return !($total >= 5000) ? 0 : 500;
 
@@ -121,7 +121,7 @@ Code                            Mutation                         Example
 &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
 //  //=                         ||  and  ||=                     //  to  ||
 if  unless  elsif  ?:           the opposite condition           if  to  unless
-while  until  for (;;)          the loop never runs              while ($x)  to  while (($x) and 0)
+while  until  for (;;)          the loop ends at once            while ($x)  to  while (($x) and 0)
 ```
 
 # CAVEATS
@@ -167,7 +167,7 @@ my $mutation = Test2::Mutation->new(
 ```perl
 my $result = $mutation->run;
 
-$result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
+$result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...], with columns from 0
 $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
 $result->{unused};     # ['lib/Other.pm', ...], the modules that no test loads
 ```

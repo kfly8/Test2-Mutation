@@ -142,7 +142,8 @@ Also shows the mutants that the tests have noticed.
 =head1 OUTPUT
 
 It prints each mutant that the tests do not kill as a diff, and a summary. The mutation score tells how many are killed.
-L<Test2::Mutation/DESCRIPTION> has an example. Each mutant has one of these statuses:
+L<Test2::Mutation/DESCRIPTION> has an example. When a change cannot be shown as a diff, such as in C<while (each %{$h})>,
+it is told in words, with a mark at its place. Each mutant has one of these statuses:
 
 =over 4
 

@@ -21,7 +21,7 @@ my %add = (
         $read->{mutants}{$id} //= {
             path => $path, line => $line, column => $column, order => $choice,
             text => $text, replacement => $replacement, status => 'not reached',
-            (defined $range ? (range => [$range =~ /[0-9]+/g]) : ()),    # what needs parentheses, for changes_of
+            (defined $range ? (range => [$range =~ /[0-9]+/g]) : ()),    # what needs parentheses, for changed_lines
         };
     },
     status => sub ($read, $point, $choice, $status) {

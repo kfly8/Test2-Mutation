@@ -100,6 +100,22 @@ mutant: whether it was taken, and whether it was noticed. A mutant that any test
   is the one of another program.
 - `_exit` ends it, without the destructors: the parent still uses what they would remove.
 
+## What is shown
+
+A mutant is another op, but it is shown as a change of the source. The `+` line has to do what the mutant does, so a new
+text for the operator is not always enough:
+
+- The first `&&` of `$x && $y && $z` becomes `($x || $y) && $z`. Without the parentheses, `||` would take `$y && $z`.
+  Only `&&`, `||`, `and`, `or` and `**` become an operator that binds in another way.
+- The condition of `? :`, `elsif` and loops gets `!(...)`, `(...) and 0` or `(...) or 1` around it.
+- After the name of a function it is `+(`, as `print ($x * 2), "\n"` would not print the end of the line.
+- `while (<$in>)` also assigns to `$_`, and `while ($line = <$in>)` looks whether that is defined. Both have to be there
+  when more is in the condition.
+- `length > 3` becomes `(length) <= 3`, as perl would take `length <` for the start of `length <$in>`.
+
+`B::SourceMap` tells where the operands and the conditions are. When one of these places is not sure, the change is told
+in words: a wrong line would be worse than none.
+
 ## Traps
 
 - In `$x && $y || $z` the optimizer lets a false `$x` jump over the `||`. This is only right as long as

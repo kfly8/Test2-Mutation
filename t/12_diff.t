@@ -37,7 +37,10 @@ for my $condition ('<STDIN>', 'readline($in)', 'readline $in', 'each %$h', 'glob
 for my $condition ('readline($in) ne ""', 'readline($a) || (1)', '<$in> && 1', 'each %{$h}', 'readline $h->{in}', '(<$in>)') {
     unlike diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/^\+/m, "nobody knows for $condition";
 }
-for my $condition ('$x = <$in>', 'readlines($in)', 'f(<$in>)', 'globally') {
+for my $condition ('$x = <$in>', 'my $x = <$in>', '$h->{x} = readline($in)', '($x = readdir $in)') {
+    like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(defined\(\Q$condition\E\) and 0\)/, "defined for $condition";
+}
+for my $condition ('$x = $y', 'my ($x) = <$in>', '$x = f(<$in>)', 'readlines($in)', 'f(<$in>)', 'globally') {
     like diff_of("while ($condition) { 1 }", 'while', 'never while', 1, 7, 1, 7 + length $condition), qr/while \(\(\Q$condition\E\) and 0\)/, "not to $condition";
 }
 like diff_of("while (readline(\n  \$in)) { 1 }", 'while', 'never while', 1, 7, 2, 6), qr/^\+   while \(defined\(\$_ = readline\(\n-     \$in\)\) \{ 1 \}\n\+     \$in\)\) and 0\)/m, 'on two lines';
@@ -59,5 +62,26 @@ DIFF
 is diff_of("\t\$x ? 1 : 0", '?', 'not ?'), "    \t\$x ? 1 : 0\n    \t   ^\n", 'only its place, when nobody knows where the condition is';
 
 is diff_of('$x && $y && $z', '&&', '||', '-'), "    \$x && \$y && \$z\n       ^^\n", 'or where the parentheses go';
+
+
+# Perl would take "length <" for the start of length <$in>
+for my $case (
+    ['length > 3',               '(length) <= 3'],
+    ['if (length > 3) { }',      'if ((length) <= 3) { }'],
+    ['return shift > 3',         'return (shift) <= 3'],
+    ['print length > 3',         'print +(length) <= 3'],
+    ['grep { -s > 3 } @files',   'grep { (-s) <= 3 } @files'],
+    ['f(My::size > 3)',          'f((My::size) <= 3)'],
+    map({ [$_, s/>/<=/r] } '$length > 3', '$x->length > 3', '$x->{length} > 3', 'length($x) > 3', 'length $x > 3', '@$x > 3', '$#list > 3', 'time > 3', 'LIMIT > 3', '$My::x > 3', '&f > 3'),
+) {
+    my ($source, $expected) = @$case;
+    is diff_of($source, '>', '<='), "-   $source\n+   $expected\n", $source;
+}
+for my $source ('$x =~ s{a}{b}g > 3', '$x =~ s/a/b/g > 3', '$x -e > 3', "length\n    > 3") {
+    unlike diff_of($source, '>', '<='), qr/^\+/m, "nobody knows for $source" =~ s/\n/\\n/r;
+}
+
+is diff_of("\"\xc3\xa9\xe6\x97\xa5\t\"; \$x ? 1 : 0", '?', 'not ?') =~ s/.*\n//r, "        \t      ^\n", 'the place after characters of several bytes';
+like(Test2::Mutation->format_mutant({ path => 'lib/My.pm', status => 'survived', line => 1, column => 3, text => '==', replacement => '!=' }, ['$x == 1']), qr/\Alib\/My\.pm:1:4: survived\n/, 'the first column is 1');
 
 done_testing;

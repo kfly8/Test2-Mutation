@@ -124,7 +124,8 @@ sub _changes_of ($mutant, $lines) {
     # Not $x--1 for $x+-1
     my $space  = substr($lines->[$line - 1], $column + length $text, 1) eq substr($replacement, -1) ? ' ' : '';
     my $change = [$line, $column, length $text, "$replacement$space"];
-    return $change if !$range || $text eq '**' && _is_alone($range, $lines);
+    return _after_name($change, $lines) if $text =~ /\A>/ && $replacement =~ /\A</;
+    return $change                       if !$range || $text eq '**' && _is_alone($range, $lines);
 
     my ($before, $after) = $is_condition ? _around_condition($mutant, $lines) : (_is_after_name($range, $lines) ? '+(' : '(', ')');
     my @around = defined $before ? ([$range->@[0, 1], 0, $before], [$range->@[2, 3], 0, $after]) : ();
@@ -133,19 +134,38 @@ sub _changes_of ($mutant, $lines) {
     return $is_in_front ? (@around, $change) : ($around[0], $change, $around[1]);
 }
 
+# After a name perl may take "<" for the start of <$in>, so length > 3 becomes (length) <= 3
+sub _after_name ($change, $lines) {
+    my ($line, $column) = @$change;
+    state $space = qr/(?:\s|#.*\n)*/;
+    my $front = _front_of($line, $column, $lines);
+    return $change if $front !~ /(?<![\$\@%&#\w:])(?<!->)([A-Za-z_][\w:]*)$space\z/ || $front =~ /->$space\w+$space\z/;
+    # These never have an argument
+    return $change if $1 =~ /\A(?:time|times|wait|wantarray|[A-Z_][A-Z0-9_]*)\z/;
+    # Told in words when it may be something else, such as the end of s{a}{b}g or of $x -e, or is on another line
+    substr($lines->[$line - 1], 0, $column) =~ /(?:\A|[\s({\[,;=])(-?[A-Za-z_][\w:]*)\s*\z/ or return;
+    my ($start, $end) = ($-[1], $+[1]);
+    return if substr($1, 0, 1) eq '-' && _front_of($line, $start, $lines) !~ /(?:[({\[,;=&|?:]|\b(?:return|and|or|not|if|unless|while|until))$space\z/;
+    return [$line, $start, 0, _is_after_name([$line, $start], $lines) ? '+(' : '('], [$line, $end, 0, ')'], $change;
+}
+
 sub _around_condition ($mutant, $lines) {
     return ('!(', ')') if $mutant->{replacement} !~ /\Anever/;
     return ('(', ') or 1') if $mutant->{text} eq 'until';
     # Perl adds "defined($_ =" to while (<$in>), but only when there is nothing else. Returns nothing when this is not sure.
     state $reads    = qr/readline|readdir|glob|each/;
-    state $argument = qr/(\((?:[^()]++|(?1))*\))|[\$\@%]*[\w:]+|"[^"]*"|'[^']*'/;
+    state $argument = qr/(\((?:[^()]++|(?-1))*\))|[\$\@%]*[\w:]+|"[^"]*"|'[^']*'/;
+    state $read     = qr/(?:<[^<>]*>|$reads\b\s*(?:$argument)?)/;
+    state $target   = qr/(?:(?:my|our|state|local)\s+)?\$[^=()]+=\s*/;
     my ($line, $column, $end_line, $end_column) = $mutant->{range}->@*;
     my @condition = $lines->@[$line - 1 .. $end_line - 1];
     substr($condition[-1], $end_column) = '';
     substr($condition[0], 0, $column) = '';
     my $condition = join '', @condition;
-    return ('(', ') and 0')            if $condition !~ /\A[(\s]*(?:<|$reads\b|CORE::)/;
-    return ('defined($_ = ', ') and 0') if $condition =~ /\A(?:<[^<>]*>|$reads\b\s*(?:$argument)?)\z/;
+    # It also adds the "defined" to while ($line = <$in>), and warns when that is a part of something else
+    return ('defined(', ') and 0')      if $condition =~ /\A(?:$target$read|\(\s*$target$read\s*\))\z/;
+    return ('(', ') and 0')             if $condition !~ /\A[(\s]*(?:<|$reads\b|CORE::)/;
+    return ('defined($_ = ', ') and 0') if $condition =~ /\A$read\z/;
     return;
 }
 
@@ -153,8 +173,12 @@ sub _around_condition ($mutant, $lines) {
 sub _is_after_name ($range, $lines) {
     my ($line, $column) = @$range;
     state $others = qr/(?:return|and|or|xor|if|unless|elsif|while|until|x|cmp|eq|ne|lt|gt|le|ge|isa)\b/;
-    my $front = join '', $lines->@[($line > 9 ? $line - 9 : 0) .. $line - 2], substr $lines->[$line - 1], 0, $column;
-    return $front =~ /(?<![\$\@%&\w:>])(?!$others)[A-Za-z_][\w:]*(?:\s|#.*\n)*\z/;
+    return _front_of($line, $column, $lines) =~ /(?<![\$\@%&\w:>])(?!$others)[A-Za-z_][\w:]*(?:\s|#.*\n)*\z/;
+}
+
+# Some of the source in front of a place
+sub _front_of ($line, $column, $lines) {
+    return join '', $lines->@[($line > 9 ? $line - 9 : 0) .. $line - 2], substr $lines->[$line - 1], 0, $column;
 }
 
 # Whether nothing next to it could take a part of it
@@ -167,7 +191,7 @@ sub _is_alone ($range, $lines) {
 sub describe ($mutant) {
     my ($text, $replacement) = $mutant->@{qw(text replacement)};
     return "$text became $replacement" if $replacement !~ / /;
-    return "skipped the $text loop" if $replacement =~ /\Anever/;
+    return "ended the $text loop at once" if $replacement =~ /\Anever/;
     return 'negated the condition of ' . ($text eq '?' ? '?:' : $text);
 }
 

@@ -58,7 +58,14 @@ sub reads ($text) {
     local $_ = 'nothing';
     open my $in, '<', \$text or die $!;
     while (<$in>) { last }
+    while (my $line = <$in>) { return "$_$line" }
     return $_;
+}
+
+sub names ($text) {
+    local $_ = $text;
+    my @seen = map { length > 3 ? 'long' : 'short' } $text, 'word';
+    return join ',', @seen, length >= 4 || 0, defined && length > 2 || 0;
 }
 
 sub negated ($x, $y) { my $n = 0; $n = 1 if !$x && $y; $n += 2 if !$x || !$y; $n += 4 unless $x && $y; return $n }

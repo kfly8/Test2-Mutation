@@ -235,11 +235,14 @@ sub _read_file ($path) {
 
 # As a diff, with all the lines of the file
 sub format_mutant ($class, $mutant, $lines) {
-    my $title = sprintf '%s:%d:%d: %s', $mutant->@{qw(path line column status)};
+    # The first column is 1, as in editors
+    my $title = sprintf '%s:%d:%d: %s', $mutant->@{qw(path line)}, $mutant->{column} + 1, $mutant->{status};
     my $new   = changed_lines($mutant, $lines);
     if (!%$new) {
         my $source = $lines->[$mutant->{line} - 1] =~ s/\R\z//r;
-        my $marker = (substr($source, 0, $mutant->{column}) =~ s/[^\t]/ /gr) . '^' x length $mutant->{text};
+        # The column is in bytes, and some characters are as wide as two
+        utf8::decode(my $front = substr $source, 0, $mutant->{column});
+        my $marker = ($front =~ s/(\p{East_Asian_Width=W}|\p{East_Asian_Width=F})|[^\t]/$1 ? '  ' : ' '/ger) . '^' x length $mutant->{text};
         return join "\n", "$title: " . describe($mutant), "    $source", "    $marker", '';
     }
     my ($first, $last) = (sort { $a <=> $b } keys %$new)[0, -1];
@@ -305,15 +308,15 @@ Its tests run all of the code, and pass:
 
 C<test2-mutation -v> makes three mutants of it. Without C<-v>, it does not show the killed ones:
 
-    lib/Price.pm:5:18: survived
+    lib/Price.pm:5:19: survived
     -       return $total >= 5000 ? 0 : 500;
     +       return $total > 5000 ? 0 : 500;
 
-    lib/Price.pm:5:18: killed
+    lib/Price.pm:5:19: killed
     -       return $total >= 5000 ? 0 : 500;
     +       return $total < 5000 ? 0 : 500;
 
-    lib/Price.pm:5:26: killed
+    lib/Price.pm:5:27: killed
     -       return $total >= 5000 ? 0 : 500;
     +       return !($total >= 5000) ? 0 : 500;
 
@@ -380,7 +383,7 @@ These operators and conditions are mutated:
     &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
     //  //=                         ||  and  ||=                     //  to  ||
     if  unless  elsif  ?:           the opposite condition           if  to  unless
-    while  until  for (;;)          the loop never runs              while ($x)  to  while (($x) and 0)
+    while  until  for (;;)          the loop ends at once            while ($x)  to  while (($x) and 0)
 
 =head1 CAVEATS
 
@@ -431,7 +434,7 @@ The command L<test2-mutation> uses these.
 
     my $result = $mutation->run;
 
-    $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
+    $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...], with columns from 0
     $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
     $result->{unused};     # ['lib/Other.pm', ...], the modules that no test loads
 
