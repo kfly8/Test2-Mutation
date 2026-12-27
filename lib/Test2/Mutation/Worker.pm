@@ -10,11 +10,13 @@ XSLoader::load();
 
 my %files;    # what "require" is given => the paths that it may be
 my %known;    # the mutations that an earlier test file has noticed
+my %number;    # of the mutations, when several processes try them at the same time
 my %seen;     # how often each operator is reached without mutations, and the last subtest that does
 my @places;    # of the points, for %seen
 my $report;
 my ($timeout, $patience) = (0, 0);
 my $quick;     # how long the rest of the test may take, to try the mutants now
+my $most;      # and how long all of them, if each needs the rest of the test
 my $is_leaving = 0;
 my $mutant = 0;    # its process
 
@@ -34,7 +36,9 @@ sub import ($class, $configuration = undef) {
         elsif ($key eq 'patience') { $patience = $values[0] }
         # One of these. The last one tells how long the test takes without mutations.
         elsif ($key eq 'record')  { $is_recording = 1 }
-        elsif ($key eq 'split')   { $is_recording = 1; $quick = $values[0] }
+        elsif ($key eq 'split')   { $is_recording = 1; ($quick, $most) = @values }
+        elsif ($key eq 'number')  { $number{ $values[1] } = $values[0] }
+        elsif ($key eq 'share')   { _share(@values) }
         elsif ($key eq 'times')   { @times = @values }
     }
     close $in;
@@ -139,15 +143,17 @@ sub _aim_all ($from, $addresses, $operators) {
     # From the last one, as the ops of one that is gone may have had the same address
     for my $index (reverse 0 .. $#$addresses) {
         my $operator = delete $operator_at{ $addresses->[$index] } // next;
-        my @names;
+        my (@names, @ids);
         for my $mutation (mutations_of($operator)) {
             my $path = _path_of($operator->{file});
             my $id   = join ':', $path, $operator->@{qw(line column)}, $mutation->{text};
             say $out join "\t", 'mutation', "$$." . ($from + $index), scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
             push @names, $known{$id} ? '' : $mutation->{op};
+            push @ids, $id;
         }
         next if !@names;
         _aim($from + $index, @names);
+        for my $choice (0 .. $#names) { _number($from + $index, $choice, $_) for $number{ $ids[$choice] } // () }
         $places[ $from + $index ] = my $place = join ':', _path_of($operator->{file}), $operator->@{qw(line column)};
         _expect($from + $index, $seen{$place}->@*) if $seen{$place};
     }
@@ -167,7 +173,8 @@ sub _in_recorder (@) {
 sub _is_worth_it ($rest, $elapsed) {
     my $result     = read_report($report);
     my $has_failed = $rest < 0 || $result->{error};
-    if ($has_failed || $rest > $quick) {
+    my $is_long    = $rest > $quick || defined $most && $rest * $result->{differs}->%* > $most;
+    if ($has_failed || $is_long) {
         # What the test does at its end may not take long now
         _report('outcome', $has_failed ? 'failed' : 'later', $patience);
         $is_leaving = 1;

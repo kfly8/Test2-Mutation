@@ -4,6 +4,8 @@ use v5.38;
 use File::Find ();
 use File::Spec ();
 use File::Temp ();
+use List::Util qw(min);
+use Test2::Mutation::Marks;
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
 
@@ -11,6 +13,12 @@ our $VERSION = "v0.0.1";
 
 # How long a mutant takes at most, in seconds of the CPU, to be tried before the other tests are known
 use constant QUICK => 0.1;
+
+# With several jobs, how long all of them take at most, when each needs the rest of the test. More are better shared.
+use constant MOST => 1;
+
+# So many mutants are worth another process that runs the whole test
+use constant ENOUGH => 8;
 
 sub new ($class, %options) {
     my $self = bless {
@@ -73,12 +81,12 @@ sub run ($self) {
     my $add   = sub ($test, $result) {
         for my $id (keys $result->{mutants}->%*) {
             my $mutant = $mutants{$id} //= $result->{mutants}{$id};
-            my $status = $result->{status}{$id};
+            my $status = $result->{status}{$id} // next;    # another process has it
             $mutant->@{qw(status test)} = ($status, $test) if rank_of($status) > rank_of($mutant->{status});
         }
     };
-    my $give_up = sub ($test, $reason, $run) {
-        push @broken, my $broken = { test => $test, reason => $reason, output => _read_file($run->{output}) };
+    my $give_up = sub ($test, $reason, $output) {
+        push @broken, my $broken = { test => $test, reason => $reason, output => $output };
         return $broken;
     };
     # Often as a mutant has changed what the test needs, such as a file
@@ -89,18 +97,18 @@ sub run ($self) {
     my (%recorded, %times);
     my $look_at = sub ($test, $outcome, $result, $run) {
         if ($run->{status}) {
-            my $broken = $give_up->($test, $is_failing, $run);
+            my $broken = $give_up->($test, $is_failing, _read_file($run->{output}));
             $pool->add_next(sub { return { test => $test, done => sub ($run) {
                 $broken->@{qw(reason output)} = ('it fails without any mutation', _read_file($run->{output})) if $run->{status};
             } } });
         }
-        elsif ($result->{error})    { $give_up->($test, $result->{error}, $run) }
+        elsif ($result->{error})    { $give_up->($test, $result->{error}, _read_file($run->{output})) }
         elsif ($outcome eq 'tried') { $add->($test, $result) }
         else                        { ($recorded{$test}, $times{$test}) = ($result, [$run->@{qw(cpu elapsed)}]) }
     };
     for my $test ($self->{tests}->@*) {
         $pool->add(sub {
-            my @configuration = (@limits, $self->{exact} ? ['record'] : ['split', QUICK], map { ['known', $_] } $known->());
+            my @configuration = (@limits, $self->{exact} ? ['record'] : ['split', QUICK, $self->{jobs} > 1 ? MOST : ()], map { ['known', $_] } $known->());
             return $watched->($test, \@configuration, sub ($result, $run) {
                 # Without a recorder there was no mutant to start
                 my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : $self->{exact} ? 'recorded' : 'tried');
@@ -114,27 +122,57 @@ sub run ($self) {
     }
     $pool->run;
 
-    # The quickest go first, as a mutant that one of them notices is not tried again
-    for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) {
-        $pool->add(sub {
-            my $recorded = $recorded{$test};
-            my @known    = $known->();
-            my %is_known = map { $_ => 1 } @known;
-            if (!grep { !$is_known{$_} } keys $recorded->{differs}->%*) { $add->($test, $recorded); return }
-            my $seen          = $self->{exact} ? {} : $recorded->{seen};
-            my @configuration = (
-                @limits,
-                ['times', $times{$test}->@*],
-                (map { ['known', $_] } @known),
-                (map { ['seen', $_, $seen->{$_}->@*] } sort keys %$seen),
-            );
-            return $watched->($test, \@configuration, sub ($result, $run) {
-                if ($run->{status} || $result->{error}) { $give_up->($test, $run->{status} ? $is_failing : $result->{error}, $run) }
-                else                                    { $add->($test, $result) }
-            });
-        });
+    # The slow ones start again. The quickest go first, as a mutant that one of them notices is not tried again. When
+    # there is enough to do, several processes run the same test, and each mutant is for the first one that gets to it.
+    my @ids   = sort keys %{ { map { $_->{mutants}->%* } values %recorded } };
+    my $marks = @ids && Test2::Mutation::Marks->new("$directory/marks", [sort keys %recorded], \@ids);
+    my (%tried, %left, %is_alone);
+    my $plan;
+    $plan = sub ($test) {
+        my $recorded = $recorded{$test};
+        my %is_done  = map { $_ => 1 } $known->(), keys $tried{$test}->%*;
+        my @to_try   = grep { !$is_done{$_} } keys %{ $left{$test} // $recorded->{differs} };
+        if (!@to_try) { $add->($test, $recorded); return }
+
+        my $shares        = $is_alone{$test} ? 1 : min($self->{jobs}, 1 + int(@to_try / ENOUGH));
+        my $running       = $shares;
+        my $seen          = $self->{exact} ? {} : $recorded->{seen};
+        my @configuration = (
+            @limits,
+            ['times', $times{$test}->@*],
+            (map { ['seen', $_, $seen->{$_}->@*] } sort keys %$seen),
+            $marks->configuration($test),
+        );
+        my (@results, @failure);
+        my $done = sub ($result, $run) {
+            push @results, $result;
+            @failure = ($run->{status} ? $is_failing : $result->{error}, _read_file($run->{output})) if $run->{status} || $result->{error};
+            return if --$running;
+            if (!@failure) {
+                $left{$test} = {};
+                for my $result (@results) {
+                    $add->($test, $result);
+                    $tried{$test}{$_} = 1 for keys $result->{tried}->%*;
+                    $left{$test}{$_}  = 1 for keys $result->{left}->%*;
+                }
+                return;
+            }
+            $marks->forget($test);
+            # It may not like to run several times at once
+            if ($shares > 1) { $is_alone{$test} = 1; $pool->add_next(sub { $plan->($test) }) }
+            else             { $give_up->($test, @failure); delete $recorded{$test} }
+        };
+        $marks->free($test, keys $tried{$test}->%*);
+        $pool->add_next(sub { return $watched->($test, [@configuration, map { ['known', $_] } $known->()], $done) }) for 1 .. $shares;
+        return;
+    };
+    # Once more when a mutant was left to a test that cannot be used
+    for (my $count = -1; $count < @broken;) {
+        $count = @broken;
+        for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) { $pool->add(sub { $plan->($test) }) }
+        $pool->run;
     }
-    $pool->run;
+    undef $plan;    # it refers to itself
 
     my @sorted = sort { $a->{path} cmp $b->{path} || $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} || $a->{order} <=> $b->{order} } values %mutants;
     @broken = sort { $a->{test} cmp $b->{test} } @broken;
@@ -286,8 +324,8 @@ F<docs/design.md> tells more.
 =item * A mutant starts in the middle of a test. What it does to files, databases or servers is seen by the
 rest of the test. When this makes the test itself fail, the test is reported and not used. What it reads from a pipe or a socket is gone, and the test may wait for it forever.
 
-=item * With C<-j> several test files run at the same time, also with their mutants. When they use the same file or port,
-a mutant may look like one that a test has noticed.
+=item * With C<-j> several tests run at the same time, also with their mutants, and a slow one even several times. When
+they use the same file or port, a mutant may look like one that a test has noticed.
 
 =item * The tests have to use L<Test2::V0>, L<Test::More> or anything else made with L<Test2::API>.
 
