@@ -153,7 +153,8 @@ sub _run_test ($self, $test, $output, $option = undef, $report = undef) {
         local @SIG{@stops} = (sub ($name) { $signal = $name; _stop($pid, $name) if $pid }) x @stops;
         $pid = _start($output, $^X, @include, @options, $test);
         _stop($pid, $signal) if $signal;
-        local $SIG{CHLD} = sub { };    # it ends the sleep
+        my $handler = $SIG{CHLD};
+        local $SIG{CHLD} = sub { $handler->(@_) if ref $handler eq 'CODE' };    # it ends the sleep
         my ($written, $since) = (0, $start);
         while (waitpid($pid, POSIX::WNOHANG) == 0) {
             Time::HiRes::sleep(0.05);

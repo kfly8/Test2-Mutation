@@ -98,17 +98,20 @@ subtest 'a process that the test leaves behind' => sub {
     is [run_test(<<'PERL')], [1, '2:23 + -> - survived'], 'with one mutant';
 use My;
 use POSIX ();
+my $pid = $$;
 ok My::f(1) < 5;
+my $name = $$ == $pid ? 'test' : 'other';
 if (!(fork // die)) {
     sleep 1;
     open my $out, '>>', $ENV{MARKER} or die;
-    syswrite $out, '.';
+    syswrite $out, $name;
     POSIX::_exit(0);
 }
 done_testing;
 PERL
     sleep 2;
-    is -s $ENV{MARKER}, 1, 'only the one of the test itself goes on';
+    open my $in, '<', $ENV{MARKER} or die $!;
+    is [<$in>], ['test'], 'only the one of the test itself goes on';
 };
 
 subtest 'more than once' => sub {
