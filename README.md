@@ -137,7 +137,7 @@ This module is experimental. Its output and its methods may change.
 
 # LIMITATIONS
 
-- Perl 5.38 or later is required. Only the perl that runs the tests has to be that new: the modules can support older ones.
+- Run `test2-mutation` with Perl 5.38 or later. Your modules can still support older versions.
 - `fork` is required. Windows is not supported.
 - Only code in subs is mutated.
 - `!`, `++`, constants and code in a string `eval` are not mutated.

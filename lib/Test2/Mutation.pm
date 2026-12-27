@@ -400,7 +400,7 @@ This module is experimental. Its output and its methods may change.
 
 =over 4
 
-=item * Perl 5.38 or later is required. Only the perl that runs the tests has to be that new: the modules can support older ones.
+=item * Run C<test2-mutation> with Perl 5.38 or later. Your modules can still support older versions.
 
 =item * C<fork> is required. Windows is not supported.
 
