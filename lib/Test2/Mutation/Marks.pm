@@ -30,7 +30,8 @@ sub configuration ($self, $test) {
 # While no process runs the test: all its mutants can be taken, without the ones that it has tried before
 sub free ($self, $test, @tried) {
     my $taken = "\0" x $self->{count};
-    substr $taken, $self->{number_of}{$_}, 1, "\1" for @tried;
+    # A file that was not loaded in the first run has no numbers
+    substr $taken, $_, 1, "\1" for grep { defined } $self->{number_of}->@{@tried};
     $self->_write(2 * $self->{row_of}{$test}, $taken);
 }
 

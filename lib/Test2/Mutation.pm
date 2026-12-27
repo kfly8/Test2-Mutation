@@ -81,7 +81,7 @@ sub run ($self) {
     my $add   = sub ($test, $result) {
         push @results, [$test, $result];
         for my $id (keys $result->{mutants}->%*) {
-            my $mutant = $mutants{$id} //= $result->{mutants}{$id};
+            my $mutant = $mutants{$id} //= { $result->{mutants}{$id}->%* };
             my $status = $result->{status}{$id} // next;    # another process has it
             $mutant->@{qw(status test)} = ($status, $test) if rank_of($status) > rank_of($mutant->{status});
         }
@@ -134,6 +134,7 @@ sub run ($self) {
     my @ids   = sort keys %{ { map { $_->{mutants}->%* } values %recorded } };
     my $marks = @ids && Test2::Mutation::Marks->new("$directory/marks", [sort keys %recorded], \@ids);
     my (%tried, %left, %has_run, %is_alone);
+    my $forgotten = 0;
     my $plan;
     $plan = sub ($test) {
         my $recorded = $recorded{$test};
@@ -165,6 +166,7 @@ sub run ($self) {
                 return;
             }
             $marks->forget($test);
+            $forgotten++;
             # It may not like to run several times at once
             if ($shares > 1) { $is_alone{$test} = 1; $pool->add_next(sub { $plan->($test) }) }
             else             { $drop->($test); $give_up->($test, @failure); delete $recorded{$test} }
@@ -173,9 +175,9 @@ sub run ($self) {
         $pool->add_next(sub { return $watched->($test, [@configuration, map { ['known', $_] } $known->()], $done) }) for 1 .. $shares;
         return;
     };
-    # Once more when a test cannot be used, as the others may have left a mutant to it
-    for (my $count = -1; $count < @broken;) {
-        $count = @broken;
+    # Once more when a run was of no use, as the other tests may have left a mutant to it
+    for (my $count = -1; $count < $forgotten;) {
+        $count = $forgotten;
         for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) { $pool->add(sub { $plan->($test) }) }
         $pool->run;
     }

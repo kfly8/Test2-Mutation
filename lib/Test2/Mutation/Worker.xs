@@ -562,8 +562,9 @@ static bool take(point_t *point, int choice) {
     Size_t row;
     bool is_free = TRUE;
     if (!marks || number < 0) return TRUE;
-    for (row = 0; is_free && row < mark_rows; row++) is_free = !((volatile char *)marks)[(2 * row + 1) * mark_count + number];
-    /* Once more when the test loads the file again */
+    /* Once more when the test loads the file again, whatever has happened to the first one */
+    for (row = 0; is_free && row < mark_rows; row++)
+        is_free = (row == own_row && is_own[number]) || !((volatile char *)marks)[(2 * row + 1) * mark_count + number];
     if (is_free && (is_own[number] || __sync_bool_compare_and_swap(&marks[2 * own_row * mark_count + number], 0, 1))) {
         is_own[number] = TRUE;
         return TRUE;
