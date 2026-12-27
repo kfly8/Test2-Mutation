@@ -2,7 +2,7 @@ package Test2::Mutation::Worker;
 use v5.38;
 
 use B::SourceMap;
-use Test2::Mutation::Mutators qw(mutations_of);
+use Test2::Mutation::Mutators qw(mutations_of range_of);
 use Test2::Mutation::Report qw(read_report);
 require XSLoader;
 
@@ -148,24 +148,29 @@ sub _content ($path) {
 sub _aim_all ($from, $addresses, $operators) {
     my %operator_at = map { $_->{address} => $_ } grep { !$_->{unknown} && _is_to_change(_path_of($_->{file}), $_->{line}) } @$operators;
 
+    my %operands;
+    push $operands{ $operators->[ $_->{parent} ] }->@*, $_ for grep { defined $_->{parent} } @$operators;
+
     open my $out, '>>', $report or die "$report: $!";
     say $out "loaded\t$_" for grep { length } map { _path_of($_) } grep { defined && !ref } values %INC;
     # From the last one, as the ops of one that is gone may have had the same address
     for my $index (reverse 0 .. $#$addresses) {
         my $operator = delete $operator_at{ $addresses->[$index] } // next;
-        _aim_at($from + $index, $operator, $out);
+        my $parent = defined $operator->{parent} ? $operators->[ $operator->{parent} ] : undef;
+        _aim_at($from + $index, $out, $operator, $parent, ($operands{$operator} // [])->@*);
     }
     close $out or die "$report: $!";
 }
 
 # The mutations of one operator. The point is the number of its op.
-sub _aim_at ($point, $operator, $out) {
+sub _aim_at ($point, $out, $operator, @others) {
     my $path  = _path_of($operator->{file});
     my $place = join ':', $path, $operator->@{qw(line column)};
+    my $range = range_of($operator, @others);
     my (@names, @ids);
     for my $mutation (mutations_of($operator)) {
         my $id = "$place:$mutation->{text}";
-        say $out join "\t", 'mutation', "$$.$point", scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text};
+        say $out join "\t", 'mutation', "$$.$point", scalar @names, $id, $path, $operator->@{qw(line column text)}, $mutation->{text}, $range ? join(',', @$range) || '-' : ();
         push @names, $known{$id} ? '' : $mutation->{op};
         push @ids, $id;
     }

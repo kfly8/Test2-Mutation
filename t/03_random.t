@@ -2,6 +2,7 @@
 
 Expressions made at random, written without the parentheses that Perl does not need. For each
 mutant the same expression is computed here with all of them, to know whether the test can notice.
+The source that is shown for the mutant has to give the same too.
 
 =cut
 
@@ -10,7 +11,7 @@ use Test2::V0;
 
 use lib 't/lib';
 use Project qw(mutate);
-use Test2::Mutation::Mutators qw(mutations_of);
+use Test2::Mutation::Mutators qw(changed_lines mutations_of);
 
 my %looseness = ('*' => 1, '+' => 2, '-' => 2, '<' => 3, '>=' => 3, '==' => 4, '&&' => 5, '||' => 6, '//' => 6);
 my @operators = sort keys %looseness;
@@ -49,8 +50,10 @@ sub whole_text ($tree) {
     return ref $tree ? '(' . whole_text($tree->{left}) . " $tree->{operator} " . whole_text($tree->{right}) . ')' : $tree;
 }
 
-sub results_of ($tree, @some) {
-    my $code = eval 'no warnings; sub ($x, $y, $z) { ' . whole_text($tree) . ' }' or die $@;
+sub results_of ($tree, @some) { return results_of_source('sub ($x, $y, $z) { ' . whole_text($tree) . ' }', @some) }
+
+sub results_of_source ($source, @some) {
+    my $code = eval "no warnings; $source" or die "$source: $@";
     return map { my $input = $_; eval { $code->(@$input) } // 'dies' } @some;
 }
 
@@ -76,6 +79,8 @@ my $result = mutate('lib/Random.pm' => "${module}1;\n", 't/random.t' => "${test}
 is $result->{broken}, [], 'the expressions give the same with all the parentheses' or diag map { $_->{output} } $result->{broken}->@*;
 my %status = map { ("$_->{line}:$_->{column} $_->{replacement}" => $_->{status}) } $result->{mutants}->@*;
 
+my %shown = map { ("$_->{line}:$_->{column} $_->{replacement}" => changed_lines($_, ['', @lines])->{ $_->{line} }) } $result->{mutants}->@*;
+
 my %count;
 for my $index (0 .. $#trees) {
     my $tree     = $trees[$index];
@@ -84,7 +89,12 @@ for my $index (0 .. $#trees) {
         my $text = $node->{operator};
         # The op only matters for the ones of B::SourceMap
         for my $replacement (map { $_->{text} } mutations_of({ op => 'and', text => $text })) {
-            my @changed = do { local $node->{operator} = $replacement; results_of($tree, $checked[$index]->@*) };
+            my ($everything, @changed) = do {
+                local $node->{operator} = $replacement;
+                (join(' ', results_of($tree, @inputs)), results_of($tree, $checked[$index]->@*));
+            };
+            my $shown = $shown{ $index + 2 . ":$node->{column} $replacement" } =~ s/\Asub f[0-9]+/sub/r;
+            is join(' ', results_of_source($shown, @inputs)), $everything, "$text -> $replacement as it is shown" or diag "$lines[$index]\n$shown";
             my $expected = "@changed" eq "@expected" ? 'survived' : 'killed';
             my $status = delete $status{ $index + 2 . ":$node->{column} $replacement" } // 'missing';
             $status = 'survived' if $status eq 'not reached';

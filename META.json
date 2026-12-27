@@ -1,5 +1,5 @@
 {
-   "abstract" : "Find what the tests do not notice",
+   "abstract" : "Fast mutation testing for Perl",
    "author" : [
       "kobaken <kentafly88@gmail.com>"
    ],
@@ -42,7 +42,7 @@
       },
       "runtime" : {
          "requires" : {
-            "B::SourceMap" : "0",
+            "B::SourceMap" : "v0.0.2",
             "perl" : "v5.38.0"
          }
       },

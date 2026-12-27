@@ -2,8 +2,7 @@ use v5.38;
 use Test2::V0;
 use Price;
 
-is Price::discounted(1000, 1, 0), 900,  'a member';
-is Price::discounted(9000, 0, 1), 8100, 'a big order with a coupon';
-is Price::discounted(1000, 0, 0), 1000, 'anybody else';
+is Price::shipping(9000), 0,   'free for a big order';
+is Price::shipping(1000), 500, 'not for a small one';
 
 done_testing;
