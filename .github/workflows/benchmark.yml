@@ -30,11 +30,17 @@ jobs:
         with:
           persist-credentials: false
       - run: perl author/benchmark/measure.pl > result.json
-      - run: perl author/benchmark/page.pl result.json >> "$GITHUB_STEP_SUMMARY"
+      # Without the image, which is only on the branch
+      - run: |
+          perl author/benchmark/page.pl result.json > page.md
+          grep -v speed.svg page.md >> "$GITHUB_STEP_SUMMARY"
+      - run: perl author/benchmark/chart.pl result.json > speed.svg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: result
-          path: result.json
+          path: |
+            result.json
+            speed.svg
 
   publish:
     needs: measure

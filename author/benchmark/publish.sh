@@ -1,5 +1,5 @@
 #!/bin/sh
-# publish.sh result.json: adds a result to the branch "benchmark", and writes its page again
+# publish.sh result.json: adds a result to the branch "benchmark", and writes its page and the image in the README again
 set -eu
 result=$PWD/$1
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,8 +17,9 @@ esac
 
 cat "$result" >> "$pages/results.jsonl"
 perl "$here/page.pl" "$pages/results.jsonl" > "$pages/README.md"
+perl "$here/chart.pl" "$pages/results.jsonl" > "$pages/speed.svg"
 cd "$pages"
-git add README.md results.jsonl
+git add README.md results.jsonl speed.svg
 git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit --quiet --message "Add the results of $(git -C "$here" rev-parse --short HEAD)"
 git push origin "HEAD:refs/heads/$branch"

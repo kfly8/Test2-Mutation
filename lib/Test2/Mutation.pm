@@ -266,9 +266,12 @@ the code a little, and runs the tests again. When none fails, either a test is m
 does not matter.
 
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
-nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS>. This page compares it with
-the tools of other languages, and is written again after each change:
-L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
+nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS>.
+
+=for html <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time that Test2::Mutation and the tools of other languages need for one mutant" width="760"></a></p>
+
+After each change, GitHub Actions compares it again with the tools of other languages. All the numbers, and how they are
+measured, are on L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
 The files are never written to. The places come from L<B::SourceMap>.
 
