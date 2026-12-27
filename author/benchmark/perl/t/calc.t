@@ -28,12 +28,6 @@ subtest grade => sub {
     is Calc::grade(70), 'C';
     is Calc::grade(10), 'F';
 };
-subtest search => sub {
-    is Calc::search([1, 3, 5, 7, 9], 7), 3;
-    is Calc::search([1, 3, 5, 7, 9], 1), 0;
-    is Calc::search([1, 3, 5, 7, 9], 4), -1;
-    is Calc::search([], 4), -1;
-};
 subtest fizz => sub {
     is Calc::fizz(15), 'FizzBuzz';
     is Calc::fizz(9), 'Fizz';
@@ -45,11 +39,5 @@ subtest overlaps => sub {
     is Calc::overlaps(1, 5, 6, 9), 0;
     is Calc::overlaps(6, 9, 1, 5), 0;
     is Calc::overlaps(1, 9, 3, 4), 1;
-};
-subtest compare => sub {
-    is Calc::compare([1, 2, 3], [1, 2, 3]), 0;
-    is Calc::compare([1, 2, 4], [1, 2, 3]), 1;
-    is Calc::compare([1, 2, 3], [1, 3, 0]), -1;
-    is Calc::compare([1, 2], [1, 2, 1]), -1;
 };
 done_testing;

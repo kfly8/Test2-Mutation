@@ -2,11 +2,12 @@
 FROM perl:5.42@sha256:6813c28f98c148359403dfde8c5afbb91ffeb39b761832352377fb477bdfc270
 RUN cpanm --notest --quiet Devel::Mutator@0.03 && rm -rf ~/.cpanm
 
-# Real distributions, always the same version of each
+# Well-known distributions, always the same version of each
 WORKDIR /modules
-ADD --checksum=sha256:a75937d1be80fffb31dba997fb9b0655e05902c2f091d40cca7848e5abeccd77 https://cpan.metacpan.org/authors/id/K/KF/KFLY/kura-v0.101.0.tar.gz .
-ADD --checksum=sha256:633c7f9ad806d9bb3ff1a75f8655c6b45cc93eb408a837e336f3584cf7955652 https://cpan.metacpan.org/authors/id/K/KF/KFLY/Sub-Meta-v0.151.0.tar.gz .
-ADD --checksum=sha256:505bc7cde0ba48d307e35c7899a8e4f35e6e35ba9bb76a5c18c9a6107077950f https://cpan.metacpan.org/authors/id/K/KF/KFLY/Variable-Declaration-v0.61.0.tar.gz .
+ADD --checksum=sha256:ef2d6cab0bad18e3ab1c4e6125cc5f695c7e459899f512451c8fa3ef83fa7fc0 https://cpan.metacpan.org/authors/id/E/ET/ETHER/Try-Tiny-0.32.tar.gz .
+ADD --checksum=sha256:b57d80ca6d821c6949ca48b27467d45aba7a9c77346562306facca781a003e44 https://cpan.metacpan.org/authors/id/O/OA/OALDERS/HTTP-Date-6.08.tar.gz .
+ADD --checksum=sha256:ef5d2ef099a1a24a6e83ffe543de73337805d3d39c00b84fa205d725ad1a1b63 https://cpan.metacpan.org/authors/id/O/OA/OALDERS/URI-5.40.tar.gz .
+ADD --checksum=sha256:fb5a2952649faed07373f220b78004a9c6aba387739133740c1770e9b1f4b108 https://cpan.metacpan.org/authors/id/H/HA/HAARG/Moo-2.005005.tar.gz .
 RUN for file in *.tar.gz; do tar -xzf $file; done && rm *.tar.gz && cpanm --notest --quiet --installdeps ./* && rm -rf ~/.cpanm
 
 WORKDIR /tool

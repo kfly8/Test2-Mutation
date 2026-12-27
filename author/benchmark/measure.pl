@@ -29,7 +29,8 @@ my $test2_mutation = {
     },
 };
 
-# The same functions with the same tests, in the directory of each language
+# The same functions with the same tests, in the directory of each language. None has a loop: a mutant of one may never
+# end, and most tools then wait for some seconds, which would be nearly all of their time here.
 my @tools = (
     { %$test2_mutation, language => 'Perl', directory => '/calc', tests => 'perl -Ilib t/calc.t' },
     {
@@ -111,7 +112,7 @@ my @distributions = map { {
     directory => "/modules/$_",
     times     => 3,
     tests     => 'prove -lr t',
-} } qw(kura-v0.101.0 Sub-Meta-v0.151.0 Variable-Declaration-v0.61.0);
+} } qw(Try-Tiny-0.32 HTTP-Date-6.08 URI-5.40 Moo-2.005005);
 
 sub image ($name) { return "test2-mutation-benchmark-$name" }
 

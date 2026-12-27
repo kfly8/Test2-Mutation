@@ -266,12 +266,7 @@ the code a little, and runs the tests again. When none fails, either a test is m
 does not matter.
 
 This is known to be slow, as each change needs another run of the tests. Here it takes seconds, since
-nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS>.
-
-=for html <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time that Test2::Mutation and the tools of other languages need for one mutant" width="760"></a></p>
-
-After each change, GitHub Actions compares it again with the tools of other languages. All the numbers, and how they are
-measured, are on L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
+nothing is compiled twice and only the end of a test runs again: see L</HOW IT WORKS> and L</HOW LONG IT TAKES>.
 
 The files are never written to. The places come from L<B::SourceMap>.
 
@@ -338,6 +333,15 @@ last subtest that reaches it. The parent waits, and goes on without the change.
 =back
 
 F<docs/design.md> tells more.
+
+=head1 HOW LONG IT TAKES
+
+It depends on the tests. These are some well-known distributions with their own tests:
+
+=for html <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time for the tests alone, and with all mutants, by distribution" width="760"></a></p>
+
+GitHub Actions measures this after each change. The numbers, and how they are measured, are on
+L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
 
 =head1 LIMITATIONS
 
