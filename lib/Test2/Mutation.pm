@@ -7,6 +7,7 @@ use File::Temp ();
 use List::Util qw(min);
 use Test2::Mutation::Diff qw(read_diff);
 use Test2::Mutation::Marks;
+use Test2::Mutation::Mutators qw(describe);
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
 
@@ -236,8 +237,8 @@ sub format_mutant ($class, $mutant, $source_line) {
     my $before = substr $source_line, 0, $mutant->{column};
     my $marker = ($before =~ s/[^\t]/ /gr) . '^' x length $mutant->{text};
     chomp $source_line;
-    return sprintf "%s:%d:%d: %s -> %s  %s\n    %s\n    %s\n",
-        $mutant->@{qw(path line column text replacement status)}, $source_line, $marker;
+    return sprintf "%s:%d:%d: %s: %s\n    %s\n    %s\n",
+        $mutant->@{qw(path line column status)}, describe($mutant->@{qw(text replacement)}), $source_line, $marker;
 }
 
 sub format_summary ($class, $mutants) {
@@ -298,21 +299,21 @@ Its tests run all of the code, and pass:
 
 C<test2-mutation -v> makes three mutants of it. Without C<-v>, it does not show the killed ones:
 
-    lib/Price.pm:5:18: >= -> >  survived
+    lib/Price.pm:5:18: survived: replaced >= with >
             return $total >= 5000 ? 0 : 500;
                           ^^
 
-    lib/Price.pm:5:18: >= -> <  killed
+    lib/Price.pm:5:18: killed: replaced >= with <
             return $total >= 5000 ? 0 : 500;
                           ^^
 
-    lib/Price.pm:5:26: ? -> not ?  killed
+    lib/Price.pm:5:26: killed: negated the condition of ?:
             return $total >= 5000 ? 0 : 500;
                                   ^
 
     3 mutants: 2 killed, 1 survived. Mutation score: 67%
 
-The first one has survived, as no test has an order of exactly 5000. This one kills it:
+No test has an order of exactly 5000, so none fails when C<< >= >> is replaced with C<< > >>. This one kills the mutant:
 
     is Price::shipping(5000), 0, 'free from 5000 on';
 

@@ -50,22 +50,22 @@ is Price::shipping(1000), 500, 'not for a small one';
 `test2-mutation -v` makes three mutants of it. Without `-v`, it does not show the killed ones:
 
 ```
-lib/Price.pm:5:18: >= -> >  survived
+lib/Price.pm:5:18: survived: replaced >= with >
         return $total >= 5000 ? 0 : 500;
                       ^^
 
-lib/Price.pm:5:18: >= -> <  killed
+lib/Price.pm:5:18: killed: replaced >= with <
         return $total >= 5000 ? 0 : 500;
                       ^^
 
-lib/Price.pm:5:26: ? -> not ?  killed
+lib/Price.pm:5:26: killed: negated the condition of ?:
         return $total >= 5000 ? 0 : 500;
                               ^
 
 3 mutants: 2 killed, 1 survived. Mutation score: 67%
 ```
 
-The first one has survived, as no test has an order of exactly 5000. This one kills it:
+No test has an order of exactly 5000, so none fails when `>=` is replaced with `>`. This one kills the mutant:
 
 ```
 is Price::shipping(5000), 0, 'free from 5000 on';

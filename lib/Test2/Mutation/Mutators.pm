@@ -2,7 +2,7 @@ package Test2::Mutation::Mutators;
 use v5.38;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(mutations_of);
+our @EXPORT_OK = qw(mutations_of describe);
 
 # What is written in the source => what could be written instead, and the op that does it
 my %comparisons = (
@@ -61,6 +61,13 @@ sub mutations_of ($operator) {
     # The ones of "use integer"
     my $prefix = $op =~ /\Ai_/ ? 'i_' : '';
     return map { { text => $_->[0], op => $prefix . $_->[1] } } @found;
+}
+
+# What a mutation has done, in words
+sub describe ($text, $replacement) {
+    return "skipped the $text loop" if $replacement =~ /\Anever /;
+    return 'negated the condition of ' . ($text eq '?' ? '?:' : $text) if $replacement =~ /\bnot\b/;
+    return "replaced $text with $replacement";
 }
 
 1;
