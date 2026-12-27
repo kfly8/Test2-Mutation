@@ -46,11 +46,11 @@ sub _look_only_at ($self, $changed) {
     my %lines;
     for my $change (@$changed) {
         my ($path) = grep { $is_file{$_} } map { File::Spec->abs2rel($_) } $change->{paths}->@* or next;
-        my @source = split /\n/, _read_file($path) =~ s/\n\z//r, -1;
+        my @source = map { s/\r?\n\z//r } split /(?<=\n)/, _read_file($path);
         for my $number (sort { $a <=> $b } keys $change->{lines}->%*) {
             my $line = $source[ $number - 1 ];
             die "$path:$number: the diff has another line here, so it is not about this version\n"
-                if !defined $line || $line =~ s/\r\z//r ne $change->{lines}{$number} =~ s/\r\z//r;
+                if !defined $line || $line ne $change->{lines}{$number} =~ s/\r\z//r;
             $lines{$path}{$number} = 1;
         }
     }

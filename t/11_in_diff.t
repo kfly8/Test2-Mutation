@@ -92,9 +92,13 @@ subtest 'what cannot be read' => sub {
     like dies { read_diff($diff =~ s/ 1;\n\z//r) }, qr/^the diff ends in the middle of a hunk$/, 'only a part of it';
     like dies { read_diff("$header\@\@ -1 +1") }, qr/^not a unified diff: \@\@ -1 \+1$/, 'only a part of the first line of a hunk';
     like dies { read_diff("\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff$/, 'no path';
-    like dies { read_diff("diff A.pm B.pm\n\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff: \@\@/, 'no path after a line of diff';
+    like dies { read_diff("diff --git a/A.pm b/A.pm\n\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff: \@\@/, 'no path after a line of diff';
     like dies { read_diff("$header\@\@ -1 +1 \@\@\n-one\n+two\n+three\n") }, qr/^not a unified diff: \+three$/, 'more lines than the hunk has';
     like dies { read_diff("$header\@\@ -1 +1,2 \@\@\n one\n two\n") }, qr/^the diff has a hunk with too many lines$/, 'more of the old lines';
+    like dies { read_diff("diff A.pm B.pm\n1c1\n< one\n---\n> two\n") }, qr/^not a unified diff$/, 'diff without -u';
+    like dies { read_diff($header) }, qr/^the diff has a file without a hunk$/, 'only the paths';
+    like dies { read_diff("$header\@\@ -1 +1 \@\@\none\n") }, qr/^not a unified diff: one$/, 'a line that does not tell what it is';
+    is read_diff("diff --git a/tool b/tool\nold mode 100644\nnew mode 100755\n"), [], 'another mode is no change';
     like dies { read_diff("$header+one\n") }, qr/^not a unified diff: \+one$/, 'no first line of the hunk';
     like dies { read_diff("$header\@\@ -0,0 +1 \@\@\n+one\ndiff --git a/lib/B.pm b/lib/B.pm\n\@\@ -0,0 +1 \@\@\n+one\n") }, qr/^not a unified diff: \@\@/, 'no path of the second file';
     like dies { read_diff("$header\@\@ -0,0 +1 \@\@\n+one\n--- a/lib/B.pm\n\@\@ -0,0 +1 \@\@\n+one\n") }, qr/^not a unified diff: \@\@/, 'only its old path';
@@ -129,6 +133,7 @@ subtest 'the files of a diff' => sub {
         qr{^lib/My\.pm:4: the diff has another line here}, 'the diff of another version';
     like dies { mutate(@files, { in_diff => "+++ b/lib/My.pm\n\@\@ -7,0 +8 \@\@\n+\n" }) }, qr{^lib/My\.pm:8: }, 'a line after the last one';
     is mutate(@files, 'eg/lib/My.pm' => $module, { in_diff => $diff =~ s{(?<=[-+] )[ab]/}{eg/}gr }), \%nothing, 'the same name in another directory';
+    is mutate('lib/My.pm' => "\n", 't/my.t' => $test, { in_diff => "+++ b/lib/My.pm\n\@\@ -0,0 +1 \@\@\n+\n" })->{mutants}, [], 'a file with one empty line';
     is scalar mutate(@files, { in_diff => $diff . "--- a/lib/My.pm\n+++ b/lib/My.pm\n\@\@ -1,0 +2 \@\@\n+sub first (\$n) { return \$n + 1 }\n" })->{mutants}->@*, 3,
         'a file that is there twice';
     my $windows = $module =~ s/\n/\r\n/gr;

@@ -12,11 +12,12 @@ sub read_diff ($diff) {
     my (@files, $old_path, $number);
     my $file;    # between its "+++" and the next file, where each other line with a "+" belongs to a hunk
     my ($old_left, $new_left) = (0, 0);
-    die "not a unified diff\n" if $diff =~ /\S/ && $diff !~ /^(?:diff |\+\+\+ )/m;
+    die "not a unified diff\n" if $diff =~ /\S/ && $diff !~ /^(?:diff --git |\+\+\+ )/m;
     for my $line (split /\n/, $diff =~ s/\n\z//r, -1) {
         if ($old_left || $new_left) {
-            my $kind = $line =~ s/\A([-+\\ ])// ? $1 : ' ';    # some programs remove the space of an empty line
-            next if $kind eq '\\';                             # No newline at end of file
+            $line = ' ' if $line =~ /\A\r?\z/;    # some programs remove the space of an empty line
+            my $kind = $line =~ s/\A([-+\\ ])// ? $1 : die "not a unified diff: $line\n";
+            next if $kind eq '\\';                # No newline at end of file
             $file->{lines}{$number} = $line if $kind eq '+';
             if ($kind ne '+') { $old_left-- }
             if ($kind ne '-') { $new_left--; $number++ }
@@ -30,6 +31,7 @@ sub read_diff ($diff) {
         }
         elsif ($file && $line =~ /\A@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@/ && ($2 || !($3 // 1))) {
             ($old_left, $number, $new_left) = ($1 // 1, $2, $3 // 1);
+            $file->{has_hunk} = 1;
         }
         elsif ($line =~ /\A@@@/) {
             die "the diff of a merge has several old versions, and cannot be used\n";
@@ -43,6 +45,7 @@ sub read_diff ($diff) {
         }
     }
     die "the diff ends in the middle of a hunk\n" if $old_left || $new_left;
+    die "the diff has a file without a hunk\n"    if grep { !delete $_->{has_hunk} } @files;
     return [grep { $_->{lines}->%* } @files];
 }
 
