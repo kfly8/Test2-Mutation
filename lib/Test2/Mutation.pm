@@ -400,7 +400,9 @@ This module is experimental. Its output and its methods may change.
 
 =over 4
 
-=item * Perl 5.38 or later is required, and C<fork>. Windows is not supported.
+=item * Perl 5.38 or later is required. Only the perl that runs the tests has to be that new: the modules can support older ones.
+
+=item * C<fork> is required. Windows is not supported.
 
 =item * Only code in subs is mutated.
 

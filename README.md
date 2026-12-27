@@ -137,7 +137,8 @@ This module is experimental. Its output and its methods may change.
 
 # LIMITATIONS
 
-- Perl 5.38 or later is required, and `fork`. Windows is not supported.
+- Perl 5.38 or later is required. Only the perl that runs the tests has to be that new: the modules can support older ones.
+- `fork` is required. Windows is not supported.
 - Only code in subs is mutated.
 - `!`, `++`, constants and code in a string `eval` are not mutated.
 - Nor are operators that a module adds. Next to one that binds like `||`, a diff may lack parentheses.
