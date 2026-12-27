@@ -14,15 +14,15 @@ sub new ($class, %options) {
 # The job is a function, as what it needs may only be known when its turn comes. It returns nothing when there is
 # nothing to run, or { test, done } and maybe a configuration for Test2::Mutation::Worker: a function that gets the
 # path of the report, and returns the lines. "done" gets { status, cpu, elapsed, output, report }: the exit status, the
-# seconds of the CPU and of the clock, and two paths.
+# seconds of the CPU and of the clock, and the paths of two files that are gone afterwards.
 sub add ($self, $job) { push $self->{waiting}->@*, $job }
 
 # The same, before all that wait
 sub add_next ($self, $job) { unshift $self->{waiting}->@*, $job }
 
-# Returns when nothing is left. Dies when a signal has stopped it.
+# Returns when nothing is left. Dies when a signal has stopped it, and stops the tests when anything else goes wrong.
 sub run ($self) {
-    my $signal;
+    my ($signal, $error);
     {
         # The tests do not get a signal that is only for this process, and would go on
         my @stops = grep { ($SIG{$_} // '') ne 'IGNORE' } qw(INT TERM HUP);
@@ -33,18 +33,22 @@ sub run ($self) {
         my $handler = $SIG{CHLD};
         local $SIG{CHLD} = sub { syswrite $end, '.'; $handler->(@_) if ref $handler eq 'CODE' };
 
-        while (!$signal) {
-            while ($self->{waiting}->@* && $self->{running}->%* < $self->{jobs}) {
-                my $job = (shift $self->{waiting}->@*)->() or next;
-                $self->_start($job);
+        eval {
+            while (!$signal) {
+                while (!$signal && $self->{waiting}->@* && $self->{running}->%* < $self->{jobs}) {
+                    my $job = (shift $self->{waiting}->@*)->() or next;
+                    $self->_start($job);
+                }
+                last if !$self->{running}->%*;
+                vec(my $ready = '', fileno $ended, 1) = 1;
+                sysread $ended, my $ignored, 1000 if !$signal && select($ready, undef, undef, 0.05) > 0;
+                $self->_look_at($_) for grep { !$signal } sort { $a <=> $b } keys $self->{running}->%*;
             }
-            last if !$self->{running}->%*;
-            vec(my $ready = '', fileno $ended, 1) = 1;
-            sysread $ended, my $ignored, 1000 if !$signal && select($ready, undef, undef, 0.05) > 0;
-            $self->_look_at($_) for grep { !$signal } sort { $a <=> $b } keys $self->{running}->%*;
-        }
-        $self->_stop($signal) if $signal;
+            1;
+        } or $error = $@;
+        $self->_stop($signal // 'TERM') if $signal || defined $error;
     }
+    die $error if defined $error && !$signal;
     return if !$signal;
     File::Path::remove_tree($self->{directory});
     kill $signal => $$;
@@ -53,7 +57,7 @@ sub run ($self) {
 
 sub _start ($self, $job) {
     my $prefix = "$self->{directory}/" . $self->{count}++;
-    my %run    = (job => $job, output => "$prefix.output", report => "$prefix.report", written => 0);
+    my %run    = (job => $job, prefix => $prefix, output => "$prefix.output", report => "$prefix.report", written => 0);
     my @options;
     if ($job->{configuration}) {
         open my $out, '>', "$prefix.configuration" or die "$prefix.configuration: $!";
@@ -93,6 +97,7 @@ sub _look_at ($self, $pid) {
             elapsed => Time::HiRes::time() - $run->{start},
             $run->%{qw(output report)},
         });
+        File::Path::remove_tree(glob quotemeta($run->{prefix}) . '.*');
         return;
     }
     # A mutant may have taken what the test itself waits for, such as the text in a pipe

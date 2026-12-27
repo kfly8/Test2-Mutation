@@ -266,7 +266,8 @@ try it by hand, write the parentheses.
 where each operator of the source is among the ops. This run records which operators the test reaches, how often,
 in which subtests, and whether a change would make a difference there.
 
-=item 2. When there is something to try, the test runs again. This is the process that the mutants come from.
+=item 2. When there is something to try, a quick test goes on again from the first of these operators, and a slow one
+starts again after all the others. This is the process that the mutants come from.
 
 =item 3. When the test reaches an operator for which a change would make a difference, the process
 forks. As long as C<< > >> and C<< >= >> give the same, there is nothing to try.

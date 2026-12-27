@@ -97,7 +97,8 @@ try it by hand, write the parentheses.
 - 1. Each test file runs once without a change. Perl compiles the code as usual, and [B::SourceMap](https://metacpan.org/pod/B%3A%3ASourceMap) tells
 where each operator of the source is among the ops. This run records which operators the test reaches, how often,
 in which subtests, and whether a change would make a difference there.
-- 2. When there is something to try, the test runs again. This is the process that the mutants come from.
+- 2. When there is something to try, a quick test goes on again from the first of these operators, and a slow one
+starts again after all the others. This is the process that the mutants come from.
 - 3. When the test reaches an operator for which a change would make a difference, the process
 forks. As long as `>` and `>=` give the same, there is nothing to try.
 - 4. The child goes on with the other operator, from there to its first failure, or to the end of the

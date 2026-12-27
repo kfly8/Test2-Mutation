@@ -5,6 +5,7 @@ use Test2::V0;
 use lib 't/lib';
 use Project qw(mutate statuses);
 use File::Temp ();
+use Test2::Mutation::Pool;
 
 subtest 'the same result' => sub {
     my @files = (
@@ -28,7 +29,8 @@ subtest 'how many' => sub {
         open my $in, '<', $ENV{EVENTS} or die $!;
         my ($now, $most) = (0, 0);
         for my $event (split //, <$in>) { $now += $event eq '+' ? 1 : -1; $most = $now if $now > $most }
-        is $most, $jobs, "at most $jobs at the same time";
+        # On a busy computer the first may have ended when the last one starts
+        ok $most <= $jobs && ($jobs == 1 || $most > 1), "at most $jobs at the same time" or diag $most;
     }
 };
 
@@ -43,6 +45,55 @@ subtest 'a test that fails' => sub {
     is [map { $_->{test}, $_->{reason} } $result->{broken}->@*], ['t/b.t', 'it fails without any mutation'], 'it is left out';
     like $result->{broken}[0]{output}, qr/wrong/, 'with its own output';
     is [map { $_->{status} } $result->{mutants}->@*], ['killed'], 'the others count';
+};
+
+# Without mutations. Each test tells its process, and waits.
+my sub pool_of ($directory) {
+    open my $out, '>', "$directory/wait.t" or die $!;
+    print $out 'open my $out, ">", "$ENV{PROCESSES}/$$" or die; sleep 20;';
+    close $out;
+    mkdir "$directory/$_" or die $! for qw(processes runs);
+    return Test2::Mutation::Pool->new(jobs => 3, include => [], patience => 30, directory => "$directory/runs");
+}
+my sub processes_in ($directory) { return map { s{.*/}{}r } glob "$directory/processes/*" }
+my sub wait_for ($directory, $count) { for (1 .. 200) { return if processes_in($directory) >= $count; select undef, undef, undef, 0.05 } }
+
+subtest 'when something goes wrong' => sub {
+    my $directory = File::Temp->newdir;
+    local $ENV{PROCESSES} = "$directory/processes";
+    my $pool = pool_of($directory);
+    $pool->add(sub { return { test => "$directory/wait.t", done => sub { } } }) for 1, 2;
+    $pool->add(sub { wait_for($directory, 2); die "no more processes\n" });
+    is dies { $pool->run }, "no more processes\n", 'the error';
+    is scalar(my @processes = processes_in($directory)), 2, 'two tests were running';
+    ok !kill(0 => @processes), 'and have ended';
+};
+
+subtest 'a signal while the tests start' => sub {
+    my $directory = File::Temp->newdir;
+    local $ENV{PROCESSES} = "$directory/processes";
+    my $pool   = pool_of($directory);
+    my $starts = 0;
+    local $SIG{TERM} = sub { };
+    $pool->add(sub { $starts++; return { test => "$directory/wait.t", done => sub { } } });
+    $pool->add(sub { wait_for($directory, 1); kill TERM => $$; $starts++; return });
+    $pool->add(sub { $starts++; return });
+    is dies { $pool->run }, "stopped by SIGTERM\n", 'the signal';
+    is $starts, 2, 'nothing else starts';
+    ok !kill(0 => processes_in($directory)), 'what was running has ended';
+};
+
+subtest 'the files of a run' => sub {
+    my $directory = File::Temp->newdir;
+    my $pool      = pool_of($directory);
+    open my $out, '>', "$directory/quick.t" or die $!;
+    print $out 'print "hello\n"';
+    close $out;
+    my @found;
+    $pool->add(sub { return { test => "$directory/quick.t", done => sub ($run) { open my $in, '<', $run->{output} or die $!; push @found, <$in> } } });
+    $pool->run;
+    is \@found, ["hello\n"], 'they are there at its end';
+    is [glob "$directory/runs/*"], [], 'and not later';
 };
 
 like dies { mutate('lib/My.pm' => "1;\n", 't/a.t' => "1;\n", { jobs => 0 }) }, qr/\A0: not a number of jobs$/m, 'a wrong number';
