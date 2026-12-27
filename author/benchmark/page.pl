@@ -48,6 +48,8 @@ on $newest->{date}, on a machine with this processor: $newest->{processor}.
 
 ## The same small library in four languages
 
+![The time for one mutant, by tool](speed.svg)
+
 Eight functions, such as a binary search, and the same tests for them, with a tool for each language. Every tool has its
 own ideas of what to change, so the last column is the one to compare: the time for one mutant, one after the other.
 
