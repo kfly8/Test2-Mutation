@@ -128,19 +128,22 @@ GitHub Actions measures this after each change. The numbers, and how they are me
 [https://github.com/kfly8/Test2-Mutation/tree/benchmark](https://github.com/kfly8/Test2-Mutation/tree/benchmark).
 
 A mutant does not take long because the tests do not start again for it. [StrykerJS](https://stryker-mutator.io/), a widely
-used tool for JavaScript, also keeps the tests loaded, and runs only the ones that reach a mutant. [Devel::Mutator](https://metacpan.org/pod/Devel%3A%3AMutator) writes each
-change to the file, and starts all tests again. This is the same small library for dates in Perl and in JavaScript, with the same tests:
+used tool for JavaScript, also keeps the tests loaded, and runs only the ones that reach a mutant. [Devel::Mutator](https://metacpan.org/pod/Devel%3A%3AMutator) and
+[App::Test::Generator](https://metacpan.org/pod/App%3A%3ATest%3A%3AGenerator) write each change to the file, and start all tests again. This is the same small library for dates in
+Perl and in JavaScript, with the same tests:
 
 ```
-                          Tests alone   Mutants   Noticed   Time
-Test2::Mutation v0.0.1    0.07 s        157       96%       1.0 s
-StrykerJS 10.2.0          0.33 s        143       96%       1.7 s
-Devel::Mutator 0.03       0.07 s        104       97%       15 s
+                             Tests alone   Mutants   Noticed   Time
+Test2::Mutation v0.0.1       0.08 s        157       96%       1.0 s
+StrykerJS 10.2.0             0.32 s        143       96%       1.7 s
+Devel::Mutator 0.03          0.08 s        104       97%       16 s
+App::Test::Generator 0.57    0.08 s        90        96%       20 s
 ```
 
 All do one mutant after the other here, on a machine of GitHub Actions in December 2026. The first two have the same
 143 mutants, and Test2::Mutation has 14 more, for conditions. StrykerJS has more kinds of changes, which are
-turned off for this. Five of the mutants of Devel::Mutator never end, and the 10 seconds that it waits for each are not in the table.
+turned off for this. Some mutants never end: 5 of Devel::Mutator, and 11 of App::Test::Generator. Both wait for 10 seconds
+then, as set here, and this time is not in the table.
 
 A module with thousands of lines can take minutes. For a pull request, `--in-diff` only changes the lines of a diff.
 
