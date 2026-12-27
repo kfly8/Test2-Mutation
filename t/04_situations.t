@@ -224,6 +224,20 @@ close $buffered;
 ok -s "$directory/file";
 is -s $buffered->filename, 8;
 PERL
+    is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'what the test does with the output';
+use My;
+use Test::More ();
+ok 1;
+open my $kept, '>&', \*STDOUT or die;
+open STDOUT, '>', 'output' or die;
+my $n = My::f(1);
+system $^X, '-e', 'print "from a program"';
+print "text\n";
+open STDOUT, '>&', $kept or die;
+open my $in, '<', 'output' or die;
+is scalar(<$in>), "from a programtext\n";
+ok defined(Test::More->builder->output);
+PERL
     is mutants($module, 'use My; $! = 2; $@ = "kept"; my $n = My::f(1); is 0 + $!, 2; is $@, "kept";'), ['2:23 + -> - survived'], 'the errors';
 };
 

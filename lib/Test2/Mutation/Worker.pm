@@ -185,7 +185,6 @@ sub _is_worth_it ($rest, $elapsed) {
 
 sub _in_mutant (@) {
     $mutant = $$;
-    _silence();
     _watch_failures() if $INC{'Test2/API.pm'};
 }
 
@@ -198,7 +197,6 @@ sub _watch_failures () {
         return if $is_watched;
         for my $hub (Test2::API::test2_stack()->all) {
             next if $hub->isa('Test2::Hub::Interceptor');
-            $hub->format(undef);
             $hub->listen(sub ($hub, $event, @) { _end(0) if $event->causes_fail }, inherit => 1);
             $is_watched = 1;
         }
