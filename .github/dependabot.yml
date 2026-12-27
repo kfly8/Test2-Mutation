@@ -1,4 +1,9 @@
 version: 2
+# All that author/benchmark compares, in one pull request
+multi-ecosystem-groups:
+  benchmark:
+    schedule:
+      interval: monthly
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -9,3 +14,31 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    directories:
+      - /author/benchmark/perl
+      - /author/benchmark/javascript
+      - /author/benchmark/python
+      - /author/benchmark/php
+    patterns: ["*"]
+    multi-ecosystem-group: benchmark
+    cooldown:
+      default-days: 7
+  - package-ecosystem: npm
+    directory: /author/benchmark/javascript
+    patterns: ["*"]
+    multi-ecosystem-group: benchmark
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pip
+    directory: /author/benchmark/python
+    patterns: ["*"]
+    multi-ecosystem-group: benchmark
+    cooldown:
+      default-days: 7
+  - package-ecosystem: composer
+    directory: /author/benchmark/php
+    patterns: ["*"]
+    multi-ecosystem-group: benchmark
+    cooldown:
+      default-days: 7
