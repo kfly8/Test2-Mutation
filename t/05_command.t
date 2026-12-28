@@ -90,18 +90,18 @@ subtest 'a test that cannot be used' => sub {
     }
 
     my $many = "ok 1, 'passed' for 1 .. 30;\n";
-    is errors("todo later => sub { ok 0, 'known' };\n${many}subtest first => sub {\n${many}ok My::f(0), 'wrong';\n$many};\n${many}done_testing;\n"), <<~'TEXT', 'the failure, and not what has passed';
+    is errors("${many}subtest first => sub {\ntodo later => sub { ok 0, 'known' for 1 .. 10 };\n${many}ok My::f(0), 'wrong';\n$many};\n${many}done_testing;\n"), <<~'TEXT', 'the failure, and not what has passed';
 
         t/my.t: it fails without any mutation
-            not ok 32 - first {
-                not ok 31 - wrong
+            not ok 31 - first {
+                not ok 41 - wrong
                 # Failed test 'wrong'
                 # at t/my.t line 6.
             # Failed test 'first'
             # at t/my.t line 8.
         TEXT
 
-    like errors("$many die 'ok.txt is missing';\n"), qr/^    ok\.txt is missing at t\/my\.t line 3\.$/m, 'why it has died';
+    like errors("$many die 'ok 200 is missing';\n"), qr/^    ok 200 is missing at t\/my\.t line 3\.$/m, 'why it has died';
 
     my $errors = errors("ok 0, \"wrong \$_ # TODO list\" for 1 .. 30;\ndone_testing;\n");
     like $errors, qr/without any mutation\n    not ok 1 - wrong 1 \\# TODO list\n/, 'the first one of many failures';

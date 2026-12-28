@@ -51,12 +51,13 @@ for my $broken ($result->{broken}->@*) {
 
 exit($result->{broken}->@* ? 2 : $result->{unused}->@* || (grep { $_->{status} !~ /\A(?:killed|timeout)\z/ } $result->{mutants}->@*) ? 1 : 0);
 
-# The lines that tell why a test fails: not what has passed, and from the first failure on. Without one, such as
-# when the test has died, the last lines tell it.
+# The lines that tell why a test fails: not what has passed or is still to do, and from the first failure on. Without
+# one, such as when the test has died, the last lines tell it.
 sub failure_lines ($output) {
     my $limit = 20;
-    my @lines = grep { !/^\s*(?:$|ok \d|1\.\.\d+\s*$|\}\s*$|# Seeded srand )/ } split /^/, $output;
-    my ($first) = grep { $lines[$_] =~ /^\s*not ok \d(?!.*(?<!\\)# TODO\b)/ } keys @lines;
+    $output =~ s/^ *not ok \d.*(?<!\\)# TODO\b.*\n(?:\s*#.*\n)*//gm;
+    my @lines = grep { !/^\s*(?:$|ok \d+(?: [-#{]|$)|1\.\.\d+\s*$|\}\s*$|# Seeded srand )/ } split /^/, $output;
+    my ($first) = grep { $lines[$_] =~ /^\s*not ok \d/ } keys @lines;
     splice @lines, 0, $first // (@lines > $limit ? @lines - $limit : 0);
     splice @lines, $limit, @lines, "...\n" if @lines > $limit;
     return @lines;
