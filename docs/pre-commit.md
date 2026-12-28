@@ -46,7 +46,7 @@ does. All other options go to `test2-mutation`, such as `--jobs`, or `--blib` fo
         args: [--strict, --jobs, "4"]
 ```
 
-A test that already fails without a mutation always stops the push. To push without the hook:
+The push also stops when a test that it runs fails without a mutation. To push without the hook:
 
     SKIP=test2-mutation git push
 
