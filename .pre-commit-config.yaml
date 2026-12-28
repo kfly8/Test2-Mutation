@@ -5,6 +5,6 @@ repos:
     rev: 2337089ed075288e9b959e2aa6cc5c3a2aa8cbcb # v0.2.5-hooks
     hooks:
       - id: camello-format
-        files: &perl '\.(pl|pm|t)$|^script/'
+        files: &perl '\.(pl|pm|t|psgi)$|^script/test2-mutation$'
       - id: camello-check
         files: *perl
