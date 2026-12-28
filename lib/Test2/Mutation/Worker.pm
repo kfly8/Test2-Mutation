@@ -118,8 +118,9 @@ sub _watch_subtests () {
 
 sub _on_event ($hub, $event, @) {
     # Its name comes first. Any other event for the first hub means that the subtest has ended. A mutant goes
-    # on to the next one, as an exception may still follow.
-    return if $event->isa('Test2::Event::Note') || $event->causes_fail;
+    # on to the next one, as an exception may still follow. After an "exit" in a subtest they come from the end of
+    # Test2, and the END below decides.
+    return if $event->isa('Test2::Event::Note') || $event->causes_fail || ${^GLOBAL_PHASE} eq 'END';
     _end(1) if _is_over() && $mutant == $$;
     _leave_subtest();
 }

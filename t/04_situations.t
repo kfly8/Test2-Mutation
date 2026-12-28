@@ -24,6 +24,15 @@ subtest 'how a test ends' => sub {
     my $module = 'sub f ($n) { exit 0 if $n; return 1 }';
     is mutants($module, 'use My; ok My::f(0); ok 1;'), ['2:20 if -> unless killed'], 'too early, with a success';
     is mutants($module, 'plan 1; use My; ok My::f(0);'), ['2:20 if -> unless killed'], 'too early, with a plan';
+    is mutants($module, 'use My; subtest a => sub { ok My::f(0) }; ok 1;'), ['2:20 if -> unless killed'], 'too early, in a subtest';
+    is mutants($module, 'use My; subtest a => sub { ok 1 }; ok My::f(0); ok 1;'), ['2:20 if -> unless killed'], 'too early, after a subtest';
+    is statuses(mutate('lib/My.pm' => "package My; use v5.38;\n$module\n1;\n", 't/my.t' => <<'PERL')), ['2:20 if -> unless killed'], 'too early, in one of Test::More';
+use Test::More;
+use My;
+ok 1;
+subtest a => sub { is_deeply [My::f(0)], [1] };
+done_testing;
+PERL
     is mutants('sub f ($n) { return $n + 1 }', 'use My; ok 1; My::f(1);'), ['2:23 + -> - survived'], 'nothing was checked';
     is mutants('sub f ($n) { die "no" if $n; return 1 }', 'use My; ok 1; My::f(0);'), ['2:22 if -> unless killed'], 'with an exception';
     is mutants('sub f ($n) { return $n + 1 }', 'use My; todo "later" => sub { is My::f(1), 2 };'), ['2:23 + -> - survived'], 'a failure that is expected';
