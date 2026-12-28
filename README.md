@@ -97,7 +97,7 @@ or in JavaScript, with the same tests:
 
 ```
                              Tests alone   Mutants   Killed   Time
-Test2::Mutation v0.0.2       0.08 s        157       96%      1.0 s
+Test2::Mutation              0.08 s        157       96%      1.0 s
 StrykerJS 10.2.0             0.32 s        143       96%      1.7 s
 Devel::Mutator 0.03          0.08 s        104       97%      16 s
 App::Test::Generator 0.57    0.08 s        90        96%      20 s
