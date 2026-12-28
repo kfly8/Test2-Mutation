@@ -84,4 +84,14 @@ for my $source ('$x =~ s{a}{b}g > 3', '$x =~ s/a/b/g > 3', '$x -e > 3', "length\
 is diff_of("\"\xc3\xa9\xe6\x97\xa5\t\"; \$x ? 1 : 0", '?', 'not ?') =~ s/.*\n//r, "        \t      ^\n", 'the place after characters of several bytes';
 like(Test2::Mutation->format_mutant({ path => 'lib/My.pm', status => 'survived', line => 1, column => 3, text => '==', replacement => '!=' }, ['$x == 1']), qr/\Alib\/My\.pm:1:4: survived\n/, 'the first column is 1');
 
+subtest 'the summary' => sub {
+    my $score = sub ($killed, $timeout, $survived) {
+        my @statuses = (('killed') x $killed, ('timeout') x $timeout, ('survived') x $survived);
+        return Test2::Mutation->format_summary([map { { status => $_ } } @statuses]) =~ s/.*score: //sr;
+    };
+    is $score->(1, 1, 1), "67%\n", 'rounded';
+    is $score->(475, 0, 2), "99%\n", 'not 100% when some have survived';
+    is $score->(3, 1, 0), "100%\n", 'only without any';
+};
+
 done_testing;

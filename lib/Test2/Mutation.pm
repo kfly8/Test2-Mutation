@@ -254,9 +254,10 @@ sub format_summary ($class, $mutants) {
     return "0 mutants.\n" if !@$mutants;
     my %count;
     $count{ $_->{status} }++ for @$mutants;
-    return sprintf "%d mutants: %s. Mutation score: %.0f%%\n", scalar @$mutants,
-        join(', ', map { "$count{$_} $_" } grep { $count{$_} } STATUSES),
-        100 * (($count{killed} // 0) + ($count{timeout} // 0)) / @$mutants;
+    my $noticed = ($count{killed} // 0) + ($count{timeout} // 0);
+    my $score   = sprintf '%.0f', 100 * $noticed / @$mutants;
+    $score = 99 if $score == 100 && $noticed < @$mutants;
+    return sprintf "%d mutants: %s. Mutation score: %d%%\n", scalar @$mutants, join(', ', map { "$count{$_} $_" } grep { $count{$_} } STATUSES), $score;
 }
 
 1;
