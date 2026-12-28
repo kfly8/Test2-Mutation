@@ -95,7 +95,8 @@ mutant: whether it was taken, and whether it was noticed. A mutant that any test
   made it.
 - With `Test2::IPC`, the events go through a directory. The mutant gets a copy, or it would remove the files that
   the parent is waiting for.
-- When the test ends, the plan has to be complete. An `exit 0` in the middle is a failure.
+- When the test ends, the plan has to be complete. An `exit 0` in the middle is a failure. In a subtest, Test2 then still
+  sends events to the first hub, which do not mean that the subtest has ended.
 - It tells its parent through a pipe that the test has passed. An exit status is not enough: after an `exec` it
   is the one of another program.
 - `_exit` ends it, without the destructors: the parent still uses what they would remove.
