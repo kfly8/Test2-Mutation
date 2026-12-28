@@ -90,6 +90,7 @@ subtest 'what cannot be read' => sub {
     my $header = "--- a/lib/A.pm\n+++ b/lib/A.pm\n";
     like dies { read_diff("lib/My.pm\n") }, qr/^not a unified diff$/, 'a list of files';
     like dies { read_diff($diff =~ s/ 1;\n\z//r) }, qr/^the diff ends in the middle of a hunk$/, 'only a part of it';
+    like dies { read_diff("$header\@\@ -1 +1 \@\@\n$_\n") }, qr/^the diff ends in the middle of a hunk$/, "only $_" for '-one', '+two';
     like dies { read_diff("$header\@\@ -1 +1") }, qr/^not a unified diff: \@\@ -1 \+1$/, 'only a part of the first line of a hunk';
     like dies { read_diff("\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff$/, 'no path';
     like dies { read_diff("diff --git a/A.pm b/A.pm\n\@\@ -1 +1 \@\@\n-one\n+two\n") }, qr/^not a unified diff: \@\@/, 'no path after a line of diff';
