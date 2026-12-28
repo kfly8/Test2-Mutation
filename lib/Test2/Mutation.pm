@@ -379,7 +379,7 @@ These operators and conditions are mutated:
     <  <=  >  >=  lt  le  gt  ge    the boundary, and the opposite   >=  to  >  and  <
     +  -  *  /  %  **  +=  -=  ...  another operator                 +   to  -
     &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
-    //  //=                         ||  and  ||=                     //  to  ||
+    //  //=                         &&  and  &&=                     //  to  &&
     if  unless  elsif  ?:           the opposite condition           if  to  unless
     while  until  for (;;)          the loop ends at once            ($x)  to  ($x) and 0
 
