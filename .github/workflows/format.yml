@@ -1,5 +1,6 @@
 # Checks the layout and lints the Perl code with Camello. Before a commit, run the same commands without
 # "--check". Format everything again when changing the version
+# Build.PL is not in the list: Minilla writes it for each release
 name: format
 on:
   push:
@@ -27,5 +28,5 @@ jobs:
           tar -xzf "$name.tar.gz" -C "$RUNNER_TEMP/camello"
           dirname "$(find "$RUNNER_TEMP/camello" -type f -name camello)" >> "$GITHUB_PATH"
           rm "$name.tar.gz"
-      - run: camello format --check lib script/test2-mutation t author Build.PL
-      - run: camello check lib script/test2-mutation t author Build.PL
+      - run: camello format --check lib script/test2-mutation t author
+      - run: camello check lib script/test2-mutation t author
