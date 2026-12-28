@@ -2,6 +2,7 @@ use v5.38;
 use Test2::V0;
 
 use Cwd qw(getcwd);
+use File::Spec ();
 use File::Temp ();
 use POSIX ();
 use Test2::Mutation;
@@ -49,6 +50,25 @@ subtest 'options' => sub {
     is [(command('eg/price', '--version'))[0, 2]], ["test2-mutation $Test2::Mutation::VERSION\n", 0], '--version';
     is [command('eg/price', 'lib/None.pm')], ['', "test2-mutation: lib/None.pm: no such file\n", 2], 'a file that does not exist';
     is [command('docs')], ['', "test2-mutation: No module to change\n", 2], 'no module';
+};
+
+subtest '--blib' => sub {
+    my $built = File::Temp->newdir;
+    mkdir "$built/$_" or die $! for qw(lib t blib blib/lib blib/arch);
+    my %content = (
+        'lib/Price.pm'          => read_file('eg/price/lib/Price.pm'),
+        'blib/lib/Price.pm'     => read_file('eg/price/lib/Price.pm'),
+        'blib/arch/Compiled.pm' => "package Compiled;\n1;\n",
+        't/price.t'             => "use Compiled;\n" . read_file('eg/price/t/price.t'),
+    );
+    for my $path (keys %content) {
+        open my $out, '>', "$built/$path" or die $!;
+        print $out $content{$path};
+        close $out or die $!;
+    }
+    my ($output, $errors, $status) = command(File::Spec->abs2rel($built), '-b');
+    like $output, qr{^lib/Price\.pm:\d+:\d+: survived\n.*\n3 mutants: 2 killed, 1 survived\.}ms, 'the modules of lib are changed';
+    is [$errors, $status], ['', 1], 'with what is compiled';
 };
 
 subtest '--in-diff' => sub {

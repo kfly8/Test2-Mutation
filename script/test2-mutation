@@ -7,7 +7,7 @@ use Test2::Mutation;
 my (@include, @tests);
 GetOptions(
     'I|include=s' => \@include,
-    'b|blib'      => sub { push @include, 'blib/lib', 'blib/arch' },
+    'b|blib'      => sub { push @include, 'lib', 'blib/lib', 'blib/arch' },
     't|test=s'    => \@tests,
     'j|jobs=i'    => \my $jobs,
     'timeout=f'   => \my $timeout,
@@ -96,7 +96,8 @@ Where the modules are, by default F<lib>. Can be repeated.
 
 =item -b, --blib
 
-The same as C<-I blib/lib -I blib/arch>, for a module in XS.
+For a module in XS, after C<./Build>. The same as C<-I lib -I blib/lib -I blib/arch>: the modules come from F<lib>, and what
+was compiled from F<blib>.
 
 =item -j, --jobs NUMBER
 
