@@ -1,7 +1,7 @@
 # Mutation testing before a push
 
-This hook for [pre-commit](https://pre-commit.com/) runs `test2-mutation` when you push. It only changes the lines of
-`lib/**/*.pm` that the push adds or changes, and shows what your tests do not notice:
+This hook runs `test2-mutation` when you push. It only changes the lines of `lib/**/*.pm` that the push adds or changes, and
+shows what your tests do not notice:
 
 ```
 test2-mutation...........................................................Passed
@@ -17,8 +17,10 @@ lib/Price.pm:5:19: survived
 
 ## Install
 
-You need pre-commit 3.2.0 or later, and `test2-mutation` in PATH. Install it for the same Perl as the modules of your
-project, as it runs your tests:
+You need [prek](https://prek.j178.dev/), a single binary, or [pre-commit](https://pre-commit.com/) 3.2.0 or later, which is
+written in Python. Both read the same configuration.
+
+You also need `test2-mutation` in PATH. Install it for the same Perl as the modules of your project, as it runs your tests:
 
     cpanm Test2::Mutation
 
@@ -34,7 +36,12 @@ repos:
 
 Then run this once in each clone:
 
-    pre-commit install --hook-type pre-push
+    prek install --hook-type pre-push
+
+With pre-commit, it is `pre-commit install --hook-type pre-push`.
+
+With Git 2.54 or later, prek writes the hook to the configuration of Git, where an older Git does not see it, such as the one
+of macOS in an editor. When you use both, add `--git-dir .git`.
 
 ## Options
 
@@ -46,9 +53,9 @@ does. All other options go to `test2-mutation`, such as `--jobs`, or `--blib` fo
         args: [--strict, --jobs, "4"]
 ```
 
-The push also stops when a test that it runs fails without a mutation. To push without the hook:
+The push also stops when a test that it runs fails without a mutation. To push without any hook:
 
-    SKIP=test2-mutation git push
+    git push --no-verify
 
 ## When it does not run
 

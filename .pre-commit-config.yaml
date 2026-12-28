@@ -1,4 +1,4 @@
-# Formats and lints the Perl code of a commit, like format.yml. To use it: pre-commit install
+# Formats and lints the Perl code of a commit, like format.yml. To use it: prek install, or pre-commit install
 repos:
   # The version of Camello in format.yml, with hooks, until a release of motemen/Camello has them
   - repo: https://github.com/kfly8/Camello
