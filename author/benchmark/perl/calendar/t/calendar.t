@@ -60,21 +60,21 @@ subtest day_number => sub {
 };
 
 subtest from_day_number => sub {
-    is [Calendar::from_day_number(0)], [1, 1, 1];
-    is [Calendar::from_day_number(364)], [1, 12, 31];
-    is [Calendar::from_day_number(1154)], [4, 2, 29];
-    is [Calendar::from_day_number(146096)], [400, 12, 31];
-    is [Calendar::from_day_number(584081)], [1600, 2, 29];
-    is [Calendar::from_day_number(693654)], [1900, 3, 1];
-    is [Calendar::from_day_number(719162)], [1970, 1, 1];
-    is [Calendar::from_day_number(730118)], [1999, 12, 31];
-    is [Calendar::from_day_number(730119)], [2000, 1, 1];
-    is [Calendar::from_day_number(730178)], [2000, 2, 29];
-    is [Calendar::from_day_number(738884)], [2023, 12, 31];
-    is [Calendar::from_day_number(738944)], [2024, 2, 29];
-    is [Calendar::from_day_number(739249)], [2024, 12, 30];
-    is [Calendar::from_day_number(739976)], [2026, 12, 27];
-    is [Calendar::from_day_number(766702)], [2100, 2, 28];
+    is [ Calendar::from_day_number(0) ], [ 1, 1, 1 ];
+    is [ Calendar::from_day_number(364) ], [ 1, 12, 31 ];
+    is [ Calendar::from_day_number(1154) ], [ 4, 2, 29 ];
+    is [ Calendar::from_day_number(146096) ], [ 400, 12, 31 ];
+    is [ Calendar::from_day_number(584081) ], [ 1600, 2, 29 ];
+    is [ Calendar::from_day_number(693654) ], [ 1900, 3, 1 ];
+    is [ Calendar::from_day_number(719162) ], [ 1970, 1, 1 ];
+    is [ Calendar::from_day_number(730118) ], [ 1999, 12, 31 ];
+    is [ Calendar::from_day_number(730119) ], [ 2000, 1, 1 ];
+    is [ Calendar::from_day_number(730178) ], [ 2000, 2, 29 ];
+    is [ Calendar::from_day_number(738884) ], [ 2023, 12, 31 ];
+    is [ Calendar::from_day_number(738944) ], [ 2024, 2, 29 ];
+    is [ Calendar::from_day_number(739249) ], [ 2024, 12, 30 ];
+    is [ Calendar::from_day_number(739976) ], [ 2026, 12, 27 ];
+    is [ Calendar::from_day_number(766702) ], [ 2100, 2, 28 ];
 };
 
 subtest weekday => sub {
@@ -117,20 +117,20 @@ subtest iso_week => sub {
 };
 
 subtest add_days => sub {
-    is [Calendar::add_days(2024, 2, 28, 1)], [2024, 2, 29];
-    is [Calendar::add_days(2024, 2, 28, 2)], [2024, 3, 1];
-    is [Calendar::add_days(2024, 12, 31, 1)], [2025, 1, 1];
-    is [Calendar::add_days(2024, 1, 1, -1)], [2023, 12, 31];
-    is [Calendar::add_days(2000, 1, 1, 10000)], [2027, 5, 19];
+    is [ Calendar::add_days(2024, 2, 28, 1) ], [ 2024, 2, 29 ];
+    is [ Calendar::add_days(2024, 2, 28, 2) ], [ 2024, 3, 1 ];
+    is [ Calendar::add_days(2024, 12, 31, 1) ], [ 2025, 1, 1 ];
+    is [ Calendar::add_days(2024, 1, 1, -1) ], [ 2023, 12, 31 ];
+    is [ Calendar::add_days(2000, 1, 1, 10000) ], [ 2027, 5, 19 ];
 };
 
 subtest add_months => sub {
-    is [Calendar::add_months(2024, 1, 31, 1)], [2024, 2, 29];
-    is [Calendar::add_months(2023, 1, 31, 1)], [2023, 2, 28];
-    is [Calendar::add_months(2024, 11, 15, 2)], [2025, 1, 15];
-    is [Calendar::add_months(2024, 1, 31, -1)], [2023, 12, 31];
-    is [Calendar::add_months(2024, 3, 30, 12)], [2025, 3, 30];
-    is [Calendar::add_months(2024, 12, 1, 0)], [2024, 12, 1];
+    is [ Calendar::add_months(2024, 1, 31, 1) ], [ 2024, 2, 29 ];
+    is [ Calendar::add_months(2023, 1, 31, 1) ], [ 2023, 2, 28 ];
+    is [ Calendar::add_months(2024, 11, 15, 2) ], [ 2025, 1, 15 ];
+    is [ Calendar::add_months(2024, 1, 31, -1) ], [ 2023, 12, 31 ];
+    is [ Calendar::add_months(2024, 3, 30, 12) ], [ 2025, 3, 30 ];
+    is [ Calendar::add_months(2024, 12, 1, 0) ], [ 2024, 12, 1 ];
 };
 
 subtest age => sub {
@@ -172,16 +172,16 @@ subtest overlap => sub {
 };
 
 subtest easter => sub {
-    is [Calendar::easter(1818)], [3, 22];
-    is [Calendar::easter(1943)], [4, 25];
-    is [Calendar::easter(1954)], [4, 18];
-    is [Calendar::easter(1961)], [4, 2];
-    is [Calendar::easter(1981)], [4, 19];
-    is [Calendar::easter(2000)], [4, 23];
-    is [Calendar::easter(2024)], [3, 31];
-    is [Calendar::easter(2025)], [4, 20];
-    is [Calendar::easter(2026)], [4, 5];
-    is [Calendar::easter(2038)], [4, 25];
+    is [ Calendar::easter(1818) ], [ 3, 22 ];
+    is [ Calendar::easter(1943) ], [ 4, 25 ];
+    is [ Calendar::easter(1954) ], [ 4, 18 ];
+    is [ Calendar::easter(1961) ], [ 4, 2 ];
+    is [ Calendar::easter(1981) ], [ 4, 19 ];
+    is [ Calendar::easter(2000) ], [ 4, 23 ];
+    is [ Calendar::easter(2024) ], [ 3, 31 ];
+    is [ Calendar::easter(2025) ], [ 4, 20 ];
+    is [ Calendar::easter(2026) ], [ 4, 5 ];
+    is [ Calendar::easter(2038) ], [ 4, 25 ];
 };
 
 subtest 'there and back' => sub {

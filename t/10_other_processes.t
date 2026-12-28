@@ -5,7 +5,7 @@ use Project qw(mutate statuses);
 
 subtest 'a test that starts another perl' => sub {
     local $ENV{PERL5LIB} = join ':', grep { length } '/from/the/user', $ENV{PERL5LIB} // '';
-    my $result = mutate(
+    my $result           = mutate(
         'lib/My.pm' => "package My;\nsub f { return \$_[0] > 1 ? 'big' : 'small' }\n1;",
         't/my.t'    => <<~'PERL',
             use Test2::V0;
@@ -18,7 +18,7 @@ subtest 'a test that starts another perl' => sub {
             PERL
     );
     is $result->{broken}, [], 'it finds the module, as with prove';
-    is statuses($result), ['2:21 > -> >= survived', '2:21 > -> <= killed', '2:25 ? -> not ? killed'], 'the mutants';
+    is statuses($result), [ '2:21 > -> >= survived', '2:21 > -> <= killed', '2:25 ? -> not ? killed' ], 'the mutants';
 };
 
 subtest 'an operator that only another process reaches' => sub {
@@ -41,7 +41,7 @@ subtest 'an operator that only another process reaches' => sub {
     );
     is \@warnings, [], 'no warnings';
     is $result->{broken}, [], 'the test can be used';
-    is [grep { /\A3:/ } statuses($result)->@*], [map { "$_ not tried" } '3:25 > -> >=', '3:25 > -> <=', '3:29 ? -> not ?'], 'it says what it could not try';
+    is [ grep { /\A3:/ } statuses($result)->@* ], [ map { "$_ not tried" } '3:25 > -> >=', '3:25 > -> <=', '3:29 ? -> not ?' ], 'it says what it could not try';
 };
 
 done_testing;

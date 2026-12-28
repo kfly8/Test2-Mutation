@@ -28,7 +28,7 @@ my @source = do { open my $in, '<', 'lib/Every.pm' or die $!; <$in> };
 my sub changed ($mutant) {
     my $new = changed_lines($mutant, \@source);
     ok scalar(%$new), "$mutant->{line}:$mutant->{column} can be shown";
-    return join '', map { $new->{$_} // $source[$_ - 1] } 1 .. @source;
+    return join '', map { $new->{$_} // $source[ $_ - 1 ] } 1 .. @source;
 }
 
 my %count;
@@ -48,10 +48,10 @@ for my $mutant (@mutants) {
     my $expected = $? == 0 ? 'survived' : ($? & 127) == SIGVTALRM ? 'timeout' : 'killed';
     my $errors   = do { open my $errors, '<', "$directory/errors" or die $!; local $/; <$errors> // '' };
     unlike $errors, qr/Compilation failed|Undefined subroutine|construct can be "0"/, 'it compiles';
-    my $line     = (split /^/, $source)[$mutant->{line} - 1];
-    my $status   = $mutant->{status} eq 'not reached' ? 'survived' : $mutant->{status};
+    my $line   = (split /^/, $source)[ $mutant->{line} - 1 ];
+    my $status = $mutant->{status} eq 'not reached' ? 'survived' : $mutant->{status};
     is $status, $expected, "$mutant->{line}:$mutant->{column} $mutant->{text} -> $mutant->{replacement}"
-        or diag $line, $errors;
+       or diag $line, $errors;
     $count{$expected}++;
 }
 ok $count{killed} > 50 && $count{survived} > 10, 'there are enough of both' or diag join ' ', %count;

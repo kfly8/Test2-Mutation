@@ -15,8 +15,8 @@ my @inc  = map { m{\A/} ? $_ : "$home/$_" } grep { !ref } @INC;
 # mutate('lib/X.pm' => $source, 't/x.t' => $test, ...): runs all of it in a directory of its own.
 # The options of Test2::Mutation may follow.
 sub mutate (@files) {
-    my %options = ref $files[-1] ? (pop @files)->%* : ();
-    my %files   = @files;
+    my %options   = ref $files[-1] ? (pop @files)->%* : ();
+    my %files     = @files;
     my $directory = File::Temp->newdir;
     for my $path (keys %files) {
         File::Path::make_path("$directory/" . File::Basename::dirname($path));
@@ -36,7 +36,7 @@ sub mutate (@files) {
 # "1:20 && -> || killed"
 sub statuses ($result) {
     die map { "$_->{test}: $_->{reason}\n$_->{output}" } $result->{broken}->@* if $result->{broken}->@*;
-    return [map { "$_->{line}:$_->{column} $_->{text} -> $_->{replacement} $_->{status}" } $result->{mutants}->@*];
+    return [ map { "$_->{line}:$_->{column} $_->{text} -> $_->{replacement} $_->{status}" } $result->{mutants}->@* ];
 }
 
 1;

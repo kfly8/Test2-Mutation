@@ -22,8 +22,8 @@ sub _write ($self, $row, $bytes) {
 # Lines for Test2::Mutation::Worker
 sub configuration ($self, $test) {
     return (
-        ['share', $self->@{qw(path count rows)}, $self->{row_of}{$test}],
-        map { ['number', $self->{number_of}{$_}, $_] } sort keys $self->{number_of}->%*,
+        [ 'share', $self->@{ qw(path count rows) }, $self->{row_of}{$test} ],
+        map { [ 'number', $self->{number_of}{$_}, $_ ] } sort keys $self->{number_of}->%*,
     );
 }
 
@@ -39,6 +39,7 @@ sub free ($self, $test, @tried) {
 sub forget ($self, $test) { $self->_write(2 * $self->{row_of}{$test} + 1, "\0" x $self->{count}) }
 
 1;
+
 __END__
 
 =encoding utf-8

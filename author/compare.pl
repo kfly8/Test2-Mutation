@@ -11,9 +11,9 @@ my ($directory, $part, $parts) = (@ARGV, 0, 1);
 chdir $directory or die "$directory: $!";
 @INC = map { ref ? $_ : abs_path($_) // $_ } @INC;
 
-my $project = Test2::Mutation->new;
-my $result  = $project->run;
-my $number  = 0;
+my $project   = Test2::Mutation->new;
+my $result    = $project->run;
+my $number    = 0;
 my %is_broken = map { $_->{test} => 1 } $result->{broken}->@*;
 my %count;
 
@@ -25,12 +25,15 @@ chdir "$copy/all" or die $!;
 my @include = map { "-I$_" } 'lib', grep { !ref } @INC;
 for my $mutant ($result->{mutants}->@*) {
     next if $number++ % $parts != $part;
-    my ($path, $status) = $mutant->@{qw(path status)};
+    my ($path, $status) = $mutant->@{ qw(path status) };
     my $source = read_file($path);
     my @lines  = split /^/, $source;
     my $new    = changed_lines($mutant, \@lines);
-    if (!%$new) { $count{'not compared'}++; next }
-    write_file($path, join '', map { $new->{$_} // $lines[$_ - 1] } 1 .. @lines);
+    if (!%$new) {
+        $count{'not compared'}++;
+        next
+    }
+    write_file($path, join '', map { $new->{$_} // $lines[ $_ - 1 ] } 1 .. @lines);
 
     # Otherwise the tests would fail, as if they had killed it
     if (run_perl(@include, '-c', $path) != 0) {
@@ -49,11 +52,15 @@ for my $mutant ($result->{mutants}->@*) {
     }
     write_file($path, $source);
     $status = 'survived' if $status eq 'not reached';
-    if ($status eq $expected) { $count{same}++ }
-    else { $count{different}++; print "$expected in the source: ", $project->format_mutant($mutant, \@lines) }
+    if ($status eq $expected) {
+        $count{same}++
+    } else {
+        $count{different}++;
+        print "$expected in the source: ", $project->format_mutant($mutant, \@lines)
+    }
 }
 say join ', ', map { "$count{$_} $_" } sort keys %count;
-chdir '/'; # so that the copy can be removed
+chdir '/';    # so that the copy can be removed
 
 sub run_perl (@arguments) {
     my $pid = fork // die $!;

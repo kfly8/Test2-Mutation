@@ -4,11 +4,16 @@ use Test2::Mutation;
 
 # The mutant is at the first place where the text is
 sub diff_of ($source, $text, $replacement, @range) {
-    my @lines  = split /^/, $source;
-    my ($line) = grep { $lines[$_ - 1] =~ /\Q$text\E/ } 1 .. @lines;
+    my @lines = split /^/, $source;
+    my ($line) = grep { $lines[ $_ - 1 ] =~ /\Q$text\E/ } 1 .. @lines;
     my $mutant = {
-        path => 'lib/My.pm', status => 'survived', line => $line, column => index($lines[$line - 1], $text), text => $text, replacement => $replacement,
-        (@range ? (range => [grep { /[0-9]/ } @range]) : ()),
+        path        => 'lib/My.pm',
+        status      => 'survived',
+        line        => $line,
+        column      => index($lines[ $line - 1 ], $text),
+        text        => $text,
+        replacement => $replacement,
+        (@range ? (range => [ grep { /[0-9]/ } @range ]) : ()),
     };
     return Test2::Mutation->format_mutant($mutant, \@lines) =~ s/\A.*\n//r;
 }
@@ -63,16 +68,15 @@ is diff_of("\t\$x ? 1 : 0", '?', 'not ?'), "    \t\$x ? 1 : 0\n    \t   ^\n", 'o
 
 is diff_of('$x && $y && $z', '&&', '||', '-'), "    \$x && \$y && \$z\n       ^^\n", 'or where the parentheses go';
 
-
 # Perl would take "length <" for the start of length <$in>
 for my $case (
-    ['length > 3',               '(length) <= 3'],
-    ['if (length > 3) { }',      'if ((length) <= 3) { }'],
-    ['return shift > 3',         'return (shift) <= 3'],
-    ['print length > 3',         'print +(length) <= 3'],
-    ['grep { -s > 3 } @files',   'grep { (-s) <= 3 } @files'],
-    ['f(My::size > 3)',          'f((My::size) <= 3)'],
-    map({ [$_, s/>/<=/r] } '$length > 3', '$x->length > 3', '$x->{length} > 3', 'length($x) > 3', 'length $x > 3', '@$x > 3', '$#list > 3', 'time > 3', 'LIMIT > 3', '$My::x > 3', '&f > 3'),
+    [ 'length > 3', '(length) <= 3' ],
+    [ 'if (length > 3) { }', 'if ((length) <= 3) { }' ],
+    [ 'return shift > 3', 'return (shift) <= 3' ],
+    [ 'print length > 3', 'print +(length) <= 3' ],
+    [ 'grep { -s > 3 } @files', 'grep { (-s) <= 3 } @files' ],
+    [ 'f(My::size > 3)', 'f((My::size) <= 3)' ],
+    map({ [ $_, s/>/<=/r ] } '$length > 3', '$x->length > 3', '$x->{length} > 3', 'length($x) > 3', 'length $x > 3', '@$x > 3', '$#list > 3', 'time > 3', 'LIMIT > 3', '$My::x > 3', '&f > 3'),
 ) {
     my ($source, $expected) = @$case;
     is diff_of($source, '>', '<='), "-   $source\n+   $expected\n", $source;
@@ -87,7 +91,7 @@ like(Test2::Mutation->format_mutant({ path => 'lib/My.pm', status => 'survived',
 subtest 'the summary' => sub {
     my $score = sub ($killed, $timeout, $survived) {
         my @statuses = (('killed') x $killed, ('timeout') x $timeout, ('survived') x $survived);
-        return Test2::Mutation->format_summary([map { { status => $_ } } @statuses]) =~ s/.*score: //sr;
+        return Test2::Mutation->format_summary([ map { { status => $_ } } @statuses ]) =~ s/.*score: //sr;
     };
     is $score->(1, 1, 1), "67%\n", 'rounded';
     is $score->(475, 0, 2), "99%\n", 'not 100% when some have survived';

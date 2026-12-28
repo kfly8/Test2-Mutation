@@ -7,8 +7,12 @@ sub is_leap_year ($year) {
 }
 
 sub days_in_month ($year, $month) {
-    if ($month == 2) { return is_leap_year($year) ? 29 : 28 }
-    if ($month == 4 || $month == 6 || $month == 9 || $month == 11) { return 30 }
+    if ($month == 2) {
+        return is_leap_year($year) ? 29 : 28
+    }
+    if ($month == 4 || $month == 6 || $month == 9 || $month == 11) {
+        return 30
+    }
     return 31;
 }
 
@@ -34,7 +38,7 @@ sub from_day_number ($number) {
     my $month = 1;
     my $rest  = $number - day_number($year, 1, 1);
     while ($rest >= days_in_month($year, $month)) {
-        $rest -= days_in_month($year, $month);
+        $rest  -= days_in_month($year, $month);
         $month += 1;
     }
     return ($year, $month, $rest + 1);
@@ -76,7 +80,9 @@ sub age ($birth_year, $birth_month, $birth_day, $year, $month, $day) {
 sub workdays ($from, $to) {
     my $count = 0;
     for (my $number = $from; $number <= $to; $number += 1) {
-        if ($number % 7 < 5) { $count += 1 }
+        if ($number % 7 < 5) {
+            $count += 1
+        }
     }
     return $count;
 }
@@ -91,7 +97,7 @@ sub nth_weekday ($year, $month, $weekday, $nth) {
 # How many days two periods have in common
 sub overlap ($from1, $to1, $from2, $to2) {
     my $from = $from1 > $from2 ? $from1 : $from2;
-    my $to   = $to1 < $to2     ? $to1   : $to2;
+    my $to   = $to1 < $to2 ? $to1 : $to2;
     return $to < $from ? 0 : $to - $from + 1;
 }
 

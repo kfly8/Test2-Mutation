@@ -14,9 +14,12 @@ my $newest  = $results[-1] or die "$ARGV[0] has no results\n";
 my $jobs    = $newest->{jobs};
 
 sub seconds ($seconds) { return !defined $seconds ? '-' : sprintf $seconds < 10 ? '%.2f s' : '%.0f s', $seconds }
-sub row (@cells)       { return '| ' . join(' | ', @cells) . " |\n" }
-sub head (@cells)      { return row(map { s/^>//r } @cells) . row(map { /^>/ ? '---:' : '---' } @cells) }
-sub commit ($result)   { my $short = substr $result->{commit}, 0, 7; return "[`$short`](@{[ URL ]}/commit/$result->{commit})" }
+
+sub row (@cells) { return '| ' . join(' | ', @cells) . " |\n" }
+
+sub head (@cells) { return row(map { s/^>//r } @cells) . row(map { /^>/ ? '---:' : '---' } @cells) }
+
+sub commit ($result) { my $short = substr $result->{commit}, 0, 7; return "[`$short`](@{[ URL ]}/commit/$result->{commit})" }
 
 sub columns ($measured) {
     return ("$measured->{noticed} of $measured->{mutants}", seconds($measured->{tests}), map { seconds($measured->{seconds}{$_}) } 1, $jobs);
@@ -33,6 +36,7 @@ sub tool_row ($name, $measured) {
     return row($name, "$measured->{tool} $measured->{version}", "$measured->{noticed} of $measured->{mutants}",
         seconds($measured->{seconds}{1} - $waiting), $waiting ? seconds($waiting) : '-');
 }
+
 my %rewritten;
 for my $measured (($newest->{rewritten} // [])->@*) {
     my ($tool, $distribution) = split /, /, $measured->{name};
@@ -46,13 +50,13 @@ my $rewritten = join '', map {
 # The same library in two languages
 my @same_logic = ($newest->{same_logic} // [])->@*;
 my $same_rows  = join '',
-    head('', map { ">@{[ $_->{name} =~ s/,.*//r ]} $_->{version}" } @same_logic),
-    row('Mutants', map { $_->{mutants} } @same_logic),
-    row('Noticed', map { sprintf '%d (%.0f%%)', $_->{noticed}, 100 * $_->{noticed} / $_->{mutants} } @same_logic),
-    row('Tests alone', map { seconds($_->{tests}) } @same_logic),
-    row('One at a time', map { seconds($_->{seconds}{1} - ($_->{waiting} // 0)) } @same_logic),
-    row("$jobs at a time", map { seconds($_->{seconds}{$jobs}) } @same_logic),
-    row('Waiting', map { $_->{waiting} ? seconds($_->{waiting}) : '-' } @same_logic);
+     head('', map { ">@{[ $_->{name} =~ s/,.*//r ]} $_->{version}" } @same_logic),
+     row('Mutants', map { $_->{mutants} } @same_logic),
+     row('Noticed', map { sprintf '%d (%.0f%%)', $_->{noticed}, 100 * $_->{noticed} / $_->{mutants} } @same_logic),
+     row('Tests alone', map { seconds($_->{tests}) } @same_logic),
+     row('One at a time', map { seconds($_->{seconds}{1} - ($_->{waiting} // 0)) } @same_logic),
+     row("$jobs at a time", map { seconds($_->{seconds}{$jobs}) } @same_logic),
+     row('Waiting', map { $_->{waiting} ? seconds($_->{waiting}) : '-' } @same_logic);
 my $same_logic = !@same_logic ? '' : <<"MARKDOWN";
 ## The same logic in Perl and JavaScript
 

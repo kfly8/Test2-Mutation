@@ -73,7 +73,7 @@ my $stryker_js = {
 # end, and most tools then wait for some seconds, which would be nearly all of their time here.
 my @tools = (
     { %$test2_mutation, language => 'Perl', directory => '/calc', tests => 'perl -Ilib t/calc.t' },
-    { %$devel_mutator,  directory => '/calc', tests => 'perl -Ilib t/calc.t' },
+    { %$devel_mutator, directory => '/calc', tests => 'perl -Ilib t/calc.t' },
     { %$test_generator, directory => '/calc', tests => 'perl -Ilib t/calc.t' },
     { %$stryker_js, directory => '/calc' },
     {
@@ -100,7 +100,7 @@ my @tools = (
         command   => sub ($jobs) { $jobs == 1 ? 'cosmic-ray init cosmic-ray.toml all.sqlite && cosmic-ray exec cosmic-ray.toml all.sqlite' : undef },
         report    => 'cr-report all.sqlite',
         count     => sub ($output) {
-            my ($mutants)  = $output =~ /^complete: (\d+) \(100\.00%\)/m    or return;
+            my ($mutants)  = $output =~ /^complete: (\d+) \(100\.00%\)/m or return;
             my ($survived) = $output =~ /^surviving mutants: (\d+)/m or return;
             return { mutants => 0 + $mutants, noticed => $mutants - $survived };
         },
@@ -114,7 +114,7 @@ my @tools = (
         version   => 'vendor/bin/infection --version',
         command   => sub ($jobs) { "vendor/bin/infection --threads=$jobs --no-progress --no-interaction" },
         count     => sub ($output) {
-            my ($killed)   = $output =~ /(\d+) mutants were killed/          or return;
+            my ($killed)   = $output =~ /(\d+) mutants were killed/ or return;
             my ($survived) = $output =~ /(\d+) covered mutants were not detected/;
             my ($timeout)  = $output =~ /(\d+) time outs were encountered/;
             return $statuses->($killed, $timeout // 0, $survived // 0);
@@ -122,26 +122,36 @@ my @tools = (
     },
 );
 
-my @distributions = map { {
-    %$test2_mutation,
-    name      => $_,
-    directory => "/modules/$_",
-    times     => 3,
-    tests     => 'prove -lr t',
-} } qw(Try-Tiny-0.32 HTTP-Date-6.08 URI-5.40 Moo-2.005005);
+my @distributions = map {
+    {
+        %$test2_mutation,
+            name      => $_,
+            directory => "/modules/$_",
+            times     => 3,
+            tests     => 'prove -lr t',
+    }
+} qw(Try-Tiny-0.32 HTTP-Date-6.08 URI-5.40 Moo-2.005005);
 
 # Of another architecture, which takes too long for the big ones
 my @rewritten = map {
     my $distribution = $_;
-    map { { %$_, name => "$_->{name}, $distribution", directory => "/modules/$distribution", tests => 'prove -lr t' } } $devel_mutator, $test_generator;
+    map {
+        {
+            %$_, name => "$_->{name}, $distribution", directory => "/modules/$distribution", tests => 'prove -lr t'
+        }
+    } $devel_mutator, $test_generator;
 } qw(Try-Tiny-0.32 HTTP-Date-6.08);
 
 # A library that is written in the same way in both languages, with the same tests, loops included. StrykerJS leaves out
 # the kinds of changes that Test2::Mutation does not have, so that both change the same operators.
 my @same_logic = (
     { %$test2_mutation, name => 'Test2::Mutation, calendar', language => 'Perl', directory => '/calendar', tests => 'perl -Ilib t/calendar.t' },
-    { %$stryker_js,     name => 'StrykerJS, calendar',       directory => '/calc/calendar' },
-    map { { %$_, name => "$_->{name}, calendar", directory => '/calendar', tests => 'perl -Ilib t/calendar.t' } } $devel_mutator, $test_generator,
+    { %$stryker_js, name => 'StrykerJS, calendar', directory => '/calc/calendar' },
+    map {
+        {
+            %$_, name => "$_->{name}, calendar", directory => '/calendar', tests => 'perl -Ilib t/calendar.t'
+        }
+    } $devel_mutator, $test_generator,
 );
 
 sub image ($name) { return "test2-mutation-benchmark-$name" }
@@ -160,7 +170,7 @@ sub build ($name) {
 sub run ($benchmark, $command, $report = ':') {
     my $script = "start=\$(date +%s%N); { $command; } 2>&1; status=\$?; end=\$(date +%s%N); $report; echo; echo \"\$status \$((end - start))\"";
     open my $out, '-|', qw(docker run --rm --init --network none --workdir), $benchmark->{directory}, image($benchmark->{image}), 'bash', '-c', $script
-        or die "docker: $!";
+         or die "docker: $!";
     binmode $out, ':encoding(UTF-8)';
     my $output = do { local $/; <$out> };
     close $out;
@@ -168,7 +178,7 @@ sub run ($benchmark, $command, $report = ':') {
     return ($output, $1, $2 / 1e9);
 }
 
-sub median (@values) { return (sort { $a <=> $b } @values)[$#values / 2] }
+sub median (@values) { return (sort { $a <=> $b } @values)[ $#values / 2 ] }
 
 # The mutants, how many of them the tests notice, and the seconds of one run
 sub measure_once ($benchmark, $name, $command) {
@@ -199,7 +209,7 @@ sub measure ($benchmark) {
             push @seconds, $seconds;
         }
         $result{seconds}{$jobs} = median(@seconds);
-        printf STDERR "%s: %.2f seconds with %d at the same time, %d of %d noticed\n", $result{name}, $result{seconds}{$jobs}, $jobs, @result{qw(noticed mutants)};
+        printf STDERR "%s: %.2f seconds with %d at the same time, %d of %d noticed\n", $result{name}, $result{seconds}{$jobs}, $jobs, @result{ qw(noticed mutants) };
     }
     return \%result;
 }
@@ -212,19 +222,19 @@ sub processor {
 
 binmode $_, ":encoding(UTF-8)" for *STDOUT, *STDERR;
 
-my @wanted = grep { index($_->{name}, $only) >= 0 } @tools, @same_logic, @distributions, @rewritten;
+my @wanted    = grep { index($_->{name}, $only) >= 0 } @tools, @same_logic, @distributions, @rewritten;
 my %is_needed = map { $_->{image} => 1 } @wanted;
 build($_) for sort keys %is_needed;
 
 chomp(my $commit = `git -C "$top" rev-parse HEAD`);
 my %result = (
-    date      => strftime('%Y-%m-%d', gmtime),
-    commit    => $commit,
-    processor => processor(),
-    jobs      => JOBS,
-    tools         => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @tools],
-    same_logic    => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @same_logic],
-    distributions => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @distributions],
-    rewritten     => [map { measure($_) } grep { index($_->{name}, $only) >= 0 } @rewritten],
+    date          => strftime('%Y-%m-%d', gmtime),
+    commit        => $commit,
+    processor     => processor(),
+    jobs          => JOBS,
+    tools         => [ map { measure($_) } grep { index($_->{name}, $only) >= 0 } @tools ],
+    same_logic    => [ map { measure($_) } grep { index($_->{name}, $only) >= 0 } @same_logic ],
+    distributions => [ map { measure($_) } grep { index($_->{name}, $only) >= 0 } @distributions ],
+    rewritten     => [ map { measure($_) } grep { index($_->{name}, $only) >= 0 } @rewritten ],
 );
 print JSON::PP->new->canonical->utf8(0)->encode(\%result), "\n";

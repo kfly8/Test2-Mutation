@@ -18,13 +18,16 @@ GetOptions(
     'h|help'      => \my $help,
 ) or pod2usage(2);
 pod2usage(-exitval => 0, -verbose => 1) if $help;
-if ($version) { say "test2-mutation $Test2::Mutation::VERSION"; exit 0 }
+if ($version) {
+    say "test2-mutation $Test2::Mutation::VERSION";
+    exit 0
+}
 
 my $result = eval {
     Test2::Mutation->new(
         (@include ? (include => \@include) : ()),
-        (@ARGV    ? (files   => \@ARGV)    : ()),
-        (@tests   ? (tests   => \@tests)   : ()),
+        (@ARGV ? (files => \@ARGV) : ()),
+        (@tests ? (tests => \@tests) : ()),
         timeout => $timeout,
         exact   => $exact,
         jobs    => $jobs,
@@ -40,7 +43,7 @@ if (defined $diff && !$result->{mutants}->@* && !$result->{unused}->@* && !$resu
 my %source;
 for my $mutant ($result->{mutants}->@*) {
     next if !$verbose && $mutant->{status} =~ /\A(?:killed|timeout)\z/;
-    my $lines = $source{ $mutant->{path} } //= do { open my $in, '<', $mutant->{path} or die "$mutant->{path}: $!"; [<$in>] };
+    my $lines = $source{ $mutant->{path} } //= do { open my $in, '<', $mutant->{path} or die "$mutant->{path}: $!"; [ <$in> ] };
     say Test2::Mutation->format_mutant($mutant, $lines);
 }
 say "$_: no test loads it\n" for $result->{unused}->@*;
@@ -55,7 +58,9 @@ exit($result->{broken}->@* ? 2 : $result->{unused}->@* || (grep { $_->{status} !
 
 sub read_diff ($path) {
     my $in = \*STDIN;
-    if ($path ne '-') { open $in, '<', $path or die "$path: $!\n" }
+    if ($path ne '-') {
+        open $in, '<', $path or die "$path: $!\n"
+    }
     binmode $in;
     local $/;
     return <$in> // die "$path: $!\n";    # such as for a directory. An empty file is ''.

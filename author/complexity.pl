@@ -85,9 +85,12 @@ if (my $summary = $ENV{GITHUB_STEP_SUMMARY}) {
 my (%exception, @problems);
 for (lines_of(qw(git -c core.quotePath=false grep --untracked -nE), '^[[:space:]]*(#|/\*) complexity:', '--', ':!*.md')) {
     my ($path, $line, $text) = /\A(.+?):(\d+):(.*)/ or next;
-    my ($most, $reason) = $text =~ s{\s*\*/\s*\z}{}r =~ /complexity:\s*(\d+),\s*(\S.*)/;
-    if   (defined $reason) { $exception{$path}{ $line + 1 } = { most => $most, reason => $reason } }
-    else           { push @problems, "$path:$line: an exception needs a number and a reason, like \"complexity: 26, because\"" }
+    my ($most, $reason)      = $text =~ s{\s*\*/\s*\z}{}r =~ /complexity:\s*(\d+),\s*(\S.*)/;
+    if (defined $reason) {
+        $exception{$path}{ $line + 1 } = { most => $most, reason => $reason }
+    } else {
+        push @problems, "$path:$line: an exception needs a number and a reason, like \"complexity: 26, because\""
+    }
 }
 
 # Paths stay as bytes, as they are everywhere else here
@@ -98,14 +101,18 @@ for my $file ($report->{files}->@*) {
         my $has       = "$path:$function->{line}: $function->{name} has a cognitive complexity of $function->{cognitive}";
         my $exception = $exception{$path}{ $function->{line} };
         $exception->{is_used} = 1 if $exception;
-        if    (!$exception)                                   { push @problems, "$has, which is more than cccc.toml allows" }
-        elsif ($function->{cognitive} > $exception->{most})   { push @problems, "$has, which is more than the $exception->{most} of its exception" }
-        else                                                  { say "$has, and $exception->{most} are allowed: $exception->{reason}" }
+        if (!$exception) {
+            push @problems, "$has, which is more than cccc.toml allows"
+        } elsif ($function->{cognitive} > $exception->{most}) {
+            push @problems, "$has, which is more than the $exception->{most} of its exception"
+        } else {
+            say "$has, and $exception->{most} are allowed: $exception->{reason}"
+        }
     }
 }
 for my $path (sort keys %exception) {
     push @problems, map { $path . ':' . ($_ - 1) . ': this exception is not needed' }
-        grep { !$exception{$path}{$_}{is_used} } sort { $a <=> $b } keys $exception{$path}->%*;
+         grep { !$exception{$path}{$_}{is_used} } sort { $a <=> $b } keys $exception{$path}->%*;
 }
 
 say for @problems;
