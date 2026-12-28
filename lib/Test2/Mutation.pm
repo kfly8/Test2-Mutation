@@ -11,7 +11,7 @@ use Test2::Mutation::Mutators qw(changed_lines describe);
 use Test2::Mutation::Pool;
 use Test2::Mutation::Report qw(STATUSES rank_of read_report);
 
-our $VERSION = "v0.0.1";
+our $VERSION = "v0.0.2";
 
 # How long a mutant takes at most, in seconds of the CPU, to be tried before the other tests are known
 use constant QUICK => 0.1;
@@ -362,7 +362,7 @@ This table compares it with other tools, one mutant at a time. All of them get t
 or in JavaScript, with the same tests:
 
                                  Tests alone   Mutants   Killed   Time
-    Test2::Mutation v0.0.1       0.08 s        157       96%      1.0 s
+    Test2::Mutation v0.0.2       0.08 s        157       96%      1.0 s
     StrykerJS 10.2.0             0.32 s        143       96%      1.7 s
     Devel::Mutator 0.03          0.08 s        104       97%      16 s
     App::Test::Generator 0.57    0.08 s        90        96%      20 s
