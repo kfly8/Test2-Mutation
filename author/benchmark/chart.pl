@@ -43,7 +43,7 @@ for my $index (0 .. $#distributions) {
     $name =~ s/-/::/g;
     push @said, sprintf '%s: %.1f s for the tests alone, %.1f s with %d mutants', $name, $distribution->{tests}, $distribution->{seconds}{1}, $distribution->{mutants};
     $rows .= sprintf qq{<text class="name" x="%d" y="%d">%s</text>\n<text class="small" x="%d" y="%d">%s, %d mutants</text>\n},
-        MARGIN, $top + 11, text($name), MARGIN, $top + 28, text($version), $distribution->{mutants};
+            MARGIN, $top + 11, text($name), MARGIN, $top + 28, text($version), $distribution->{mutants};
     $rows .= bar('tests', $top, $distribution->{tests}) . bar('mutants', $top + BAR + GAP, $distribution->{seconds}{1});
 }
 

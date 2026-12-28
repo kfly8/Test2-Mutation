@@ -25,16 +25,16 @@ use constant ENOUGH => 8;
 sub new ($class, %options) {
     my $self = bless {
         include => $options{include} // ['lib'],
-        files   => [map { File::Spec->abs2rel($_) } ($options{files} // [_find('lib', qr/\.pm\z/)])->@*],
-        tests   => $options{tests}   // [_find('t', qr/\.t\z/)],
+        files   => [ map { File::Spec->abs2rel($_) } ($options{files} // [ _find('lib', qr/\.pm\z/) ])->@* ],
+        tests   => $options{tests}   // [ _find('t', qr/\.t\z/) ],
         timeout => $options{timeout} // 5,
         exact   => $options{exact},
-        jobs    => $options{jobs}    // 1,
+        jobs    => $options{jobs} // 1,
         # For the tests of this module: the seconds after which a test may be stuck
         patience => $options{patience} // 30,
     }, $class;
     die "No module to change\n" if !$self->{files}->@*;
-    die "No test to run\n"      if !$self->{tests}->@*;
+    die "No test to run\n" if !$self->{tests}->@*;
     die "$self->{jobs}: not a number of jobs\n" if $self->{jobs} !~ /\A[1-9][0-9]*\z/;
     $self->_check_paths;
     $self->_look_only_at(read_diff($options{in_diff})) if defined $options{in_diff};
@@ -42,9 +42,13 @@ sub new ($class, %options) {
 }
 
 sub _check_paths ($self) {
-    for my $path ($self->{files}->@*, $self->{tests}->@*) { die "$path: no such file\n" if !-f $path }
+    for my $path ($self->{files}->@*, $self->{tests}->@*) {
+        die "$path: no such file\n" if !-f $path
+    }
     # They would end a value for the processes that run the tests
-    for my $path ($self->{files}->@*) { die "$path: a name with a tab or a line end cannot be used\n" if $path =~ /[\t\n]/ }
+    for my $path ($self->{files}->@*) {
+        die "$path: a name with a tab or a line end cannot be used\n" if $path =~ /[\t\n]/
+    }
 }
 
 # The files may be left without any
@@ -61,8 +65,8 @@ sub _look_only_at ($self, $changed) {
             $lines{$path}{$number} = 1;
         }
     }
-    $self->{lines} = { map { $_ => [sort { $a <=> $b } keys $lines{$_}->%*] } keys %lines };
-    $self->{files} = [grep { $lines{$_} } $self->{files}->@*];
+    $self->{lines} = { map { $_ => [ sort { $a <=> $b } keys $lines{$_}->%* ] } keys %lines };
+    $self->{files} = [ grep { $lines{$_} } $self->{files}->@* ];
     return;
 }
 
@@ -88,17 +92,17 @@ sub run ($self) {
     local ($,, $\, $/) = (undef, undef, "\n");    # for all the files in between, also with perl -l
     my $directory = File::Temp->newdir;
     my %name_of   = map { $_ => $self->_name_of($_) } $self->{files}->@*;
-    my @files     = map { ['file', $name_of{$_}, $_] } sort keys %name_of;
-    push @files, map { ['lines', $_, $self->{lines}{$_}->@*] } sort keys $self->{lines}->%* if $self->{lines};
-    my @limits    = (['timeout', $self->{timeout}], ['patience', $self->{patience}]);
-    my $pool      = Test2::Mutation::Pool->new($self->%{qw(jobs include patience)}, directory => $directory);
+    my @files     = map { [ 'file', $name_of{$_}, $_ ] } sort keys %name_of;
+    push @files, map { [ 'lines', $_, $self->{lines}{$_}->@* ] } sort keys $self->{lines}->%* if $self->{lines};
+    my @limits = ([ 'timeout', $self->{timeout} ], [ 'patience', $self->{patience} ]);
+    my $pool   = Test2::Mutation::Pool->new($self->%{ qw(jobs include patience) }, directory => $directory);
     my (%mutants, @results, @broken, %is_loaded);
 
     # With the lines of the configuration, and what to do with the result
     my $watched = sub ($test, $configuration, $done) {
         return {
             test          => $test,
-            configuration => sub ($report) { (['report', $report], @files, @$configuration) },
+            configuration => sub ($report) { ([ 'report', $report ], @files, @$configuration) },
             done          => sub ($run) {
                 my $result = read_report($run->{report});
                 $is_loaded{$_} = 1 for $result->{loaded}->@*;
@@ -110,11 +114,11 @@ sub run ($self) {
     };
     my $known = sub { grep { $mutants{$_}{status} =~ /\A(?:killed|timeout)\z/ } sort keys %mutants };
     my $add   = sub ($test, $result) {
-        push @results, [$test, $result];
+        push @results, [ $test, $result ];
         for my $id (keys $result->{mutants}->%*) {
             my $mutant = $mutants{$id} //= { $result->{mutants}{$id}->%* };
             my $status = $result->{status}{$id} // next;    # another process has it
-            $mutant->@{qw(status test)} = ($status, $test) if rank_of($status) > rank_of($mutant->{status});
+            $mutant->@{ qw(status test) } = ($status, $test) if rank_of($status) > rank_of($mutant->{status});
         }
     };
     # Nothing of it counts any more
@@ -137,26 +141,29 @@ sub run ($self) {
         if ($run->{status}) {
             my $broken = $give_up->($test, $is_failing, _read_file($run->{output}));
             my $done   = sub ($run) {
-                $broken->@{qw(reason output)} = ('it fails without any mutation', _read_file($run->{output})) if $run->{status};
+                $broken->@{ qw(reason output) } = ('it fails without any mutation', _read_file($run->{output})) if $run->{status};
             };
             $pool->add_next(sub { return { test => $test, done => $done } });
+        } elsif ($result->{error}) {
+            $give_up->($test, $result->{error}, _read_file($run->{output}))
+        } elsif ($outcome eq 'tried') {
+            $add->($test, $result)
+        } else {
+            ($recorded{$test}, $times{$test}) = ($result, [ $run->@{ qw(cpu elapsed) } ])
         }
-        elsif ($result->{error})    { $give_up->($test, $result->{error}, _read_file($run->{output})) }
-        elsif ($outcome eq 'tried') { $add->($test, $result) }
-        else                        { ($recorded{$test}, $times{$test}) = ($result, [$run->@{qw(cpu elapsed)}]) }
     };
     for my $test ($self->{tests}->@*) {
         my $done = sub ($result, $run) {
             # Without a recorder there was no mutant to start
             my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : $self->{exact} ? 'recorded' : 'tried');
-            $outcome = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($run->{status} || $result->{error});
+            $outcome       = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($run->{status} || $result->{error});
             $run->{status} = 0 if $outcome eq 'later';    # it was left in the middle
             return $look_at->($test, $outcome, $result, $run) if $outcome ne 'failed';
             # The test may not like to go on in another process
-            $pool->add_next(sub { return $watched->($test, [['record']], sub (@values) { $look_at->($test, 'recorded', @values) }) });
+            $pool->add_next(sub { return $watched->($test, [ ['record'] ], sub (@values) { $look_at->($test, 'recorded', @values) }) });
         };
         $pool->add(sub {
-            my @configuration = (@limits, $self->{exact} ? ['record'] : ['split', QUICK, $self->{jobs} > 1 ? MOST : ()], map { ['known', $_] } $known->());
+            my @configuration = (@limits, $self->{exact} ? ['record'] : [ 'split', QUICK, $self->{jobs} > 1 ? MOST : () ], map { [ 'known', $_ ] } $known->());
             return $watched->($test, \@configuration, $done);
         });
     }
@@ -165,26 +172,29 @@ sub run ($self) {
     # The slow ones start again. The quickest go first, as a mutant that one of them notices is not tried again. When
     # there is enough to do, several processes run the same test, and each mutant is for the first one that gets to it.
     my @ids   = sort keys %{ { map { $_->{mutants}->%* } values %recorded } };
-    my $marks = @ids && Test2::Mutation::Marks->new("$directory/marks", [sort keys %recorded], \@ids);
+    my $marks = @ids && Test2::Mutation::Marks->new("$directory/marks", [ sort keys %recorded ], \@ids);
     my (%tried, %has_run, %is_alone);
-    my %left = map { $_ => {} } keys %recorded;    # to another process, or as it was known before
+    my %left      = map { $_ => {} } keys %recorded;    # to another process, or as it was known before
     my $forgotten = 0;
     my $plan;
     $plan = sub ($test) {
         my $recorded = $recorded{$test};
         my %is_done  = map { $_ => 1 } $known->(), keys $tried{$test}->%*;
         my @to_try   = grep { !$is_done{$_} } keys %{ $has_run{$test} ? $left{$test} : $recorded->{differs} };
-        if (!@to_try) { $add->($test, $recorded) if !$has_run{$test}; return }
+        if (!@to_try) {
+            $add->($test, $recorded) if !$has_run{$test};
+            return
+        }
 
-        my ($seconds)     = $times{$test}->@*;
+        my ($seconds) = $times{$test}->@*;
         my $rest          = $recorded->{rest} // $seconds;
-        my $shares        = $is_alone{$test} || !$seconds ? 1 : min($self->{jobs}, 1 + int(@to_try * $rest / $seconds / ENOUGH));
+        my $shares        = $is_alone{$test}  || !$seconds ? 1 : min($self->{jobs}, 1 + int(@to_try * $rest / $seconds / ENOUGH));
         my $running       = $shares;
         my $seen          = $self->{exact} ? {} : $recorded->{seen};
         my @configuration = (
             @limits,
-            ['times', $times{$test}->@*],
-            (map { ['seen', $_, $seen->{$_}->@*] } sort keys %$seen),
+            [ 'times', $times{$test}->@* ],
+            (map { [ 'seen', $_, $seen->{$_}->@* ] } sort keys %$seen),
             $marks->configuration($test),
         );
         my (@results, @failure);
@@ -204,29 +214,37 @@ sub run ($self) {
             $marks->forget($test);
             $forgotten++;
             # It may not like to run several times at once
-            if ($shares > 1) { $is_alone{$test} = 1; $pool->add_next(sub { $plan->($test) }) }
-            else             { $drop->($test); $give_up->($test, @failure); delete $recorded{$test} }
+            if ($shares > 1) {
+                $is_alone{$test} = 1;
+                $pool->add_next(sub { $plan->($test) })
+            } else {
+                $drop->($test);
+                $give_up->($test, @failure);
+                delete $recorded{$test}
+            }
         };
         $marks->free($test, keys $tried{$test}->%*);
         my $start = sub {
             my @known = $known->();
             $left{$test}{$_} = 1 for grep { $recorded->{differs}{$_} } @known;
-            return $watched->($test, [@configuration, map { ['known', $_] } @known], $done);
+            return $watched->($test, [ @configuration, map { [ 'known', $_ ] } @known ], $done);
         };
         $pool->add_next($start) for 1 .. $shares;
         return;
     };
     # Once more when a run was of no use, as the other tests may have left a mutant to it
-    for (my $count = -1; $count < $forgotten;) {
+    for (my $count = -1; $count < $forgotten; ) {
         $count = $forgotten;
-        for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) { $pool->add(sub { $plan->($test) }) }
+        for my $test (sort { $times{$a}[0] <=> $times{$b}[0] || $a cmp $b } keys %recorded) {
+            $pool->add(sub { $plan->($test) })
+        }
         $pool->run;
     }
     undef $plan;    # it refers to itself
 
     my @sorted = sort { $a->{path} cmp $b->{path} || $a->{line} <=> $b->{line} || $a->{column} <=> $b->{column} || $a->{order} <=> $b->{order} } values %mutants;
     @broken = sort { $a->{test} cmp $b->{test} } @broken;
-    return { mutants => \@sorted, broken => \@broken, unused => [grep { !$is_loaded{$_} } $self->{files}->@*] };
+    return { mutants => \@sorted, broken => \@broken, unused => [ grep { !$is_loaded{$_} } $self->{files}->@* ] };
 }
 
 sub _read_file ($path) {
@@ -238,17 +256,17 @@ sub _read_file ($path) {
 # As a diff, with all the lines of the file
 sub format_mutant ($class, $mutant, $lines) {
     # The first column is 1, as in editors
-    my $title = sprintf '%s:%d:%d: %s', $mutant->@{qw(path line)}, $mutant->{column} + 1, $mutant->{status};
+    my $title = sprintf '%s:%d:%d: %s', $mutant->@{ qw(path line) }, $mutant->{column} + 1, $mutant->{status};
     my $new   = changed_lines($mutant, $lines);
     if (!%$new) {
-        my $source = $lines->[$mutant->{line} - 1] =~ s/\R\z//r;
+        my $source = $lines->[ $mutant->{line} - 1 ] =~ s/\R\z//r;
         # The column is in bytes, and some characters are as wide as two
         utf8::decode(my $front = substr $source, 0, $mutant->{column});
         my $marker = ($front =~ s/(\p{East_Asian_Width=W}|\p{East_Asian_Width=F})|[^\t]/$1 ? '  ' : ' '/ger) . '^' x length $mutant->{text};
         return join "\n", "$title: " . describe($mutant), "    $source", "    $marker", '';
     }
-    my ($first, $last) = (sort { $a <=> $b } keys %$new)[0, -1];
-    my @diff = map { my $old = $lines->[$_ - 1]; $new->{$_} ? ("-   $old", "+   $new->{$_}") : "    $old" } $first .. $last;
+    my ($first, $last) = (sort { $a <=> $b } keys %$new)[ 0, -1 ];
+    my @diff = map { my $old = $lines->[ $_ - 1 ]; $new->{$_} ? ("-   $old", "+   $new->{$_}") : "    $old" } $first .. $last;
     return join "\n", $title, map({ s/\R\z//r } @diff), '';
 }
 
@@ -263,6 +281,7 @@ sub format_summary ($class, $mutants) {
 }
 
 1;
+
 __END__
 
 =encoding utf-8

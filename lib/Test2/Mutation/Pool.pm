@@ -10,7 +10,7 @@ use Test2::Mutation::Report qw(read_report);
 
 # Runs test files, some of them at the same time
 sub new ($class, %options) {
-    return bless { %options{qw(jobs include patience directory)}, count => 0, waiting => [], running => {} }, $class;
+    return bless { %options{ qw(jobs include patience directory) }, count => 0, waiting => [], running => {} }, $class;
 }
 
 # The job is a function, as what it needs may only be known when its turn comes. It returns nothing when there is
@@ -27,18 +27,18 @@ sub run ($self) {
     my ($signal, $error);
     {
         # The tests do not get a signal that is only for this process, and would go on
-        my @stops = grep { ($SIG{$_} // '') ne 'IGNORE' } qw(INT TERM HUP);
+        my @stops          = grep { ($SIG{$_} // '') ne 'IGNORE' } qw(INT TERM HUP);
         local @SIG{@stops} = (sub ($name) { $signal //= $name }) x @stops;
         # A test that ends between the last look and the next sleep has to end that, too
         pipe my $ended, my $end or die "pipe: $!";
         $_->blocking(0) for $ended, $end;
-        my $handler = $SIG{CHLD};
+        my $handler      = $SIG{CHLD};
         local $SIG{CHLD} = sub { syswrite $end, '.'; $handler->(@_) if ref $handler eq 'CODE' };
 
         eval { $self->_run_until(\$signal, $ended); 1 } or $error = $@;
         if ($signal || defined $error) {
             $self->_stop($signal // 'TERM');
-            $self->@{qw(waiting running)} = ([], {});    # the jobs may refer to the pool
+            $self->@{ qw(waiting running) } = ([], {});    # the jobs may refer to the pool
         }
     }
     die $error if defined $error && !$signal;
@@ -88,9 +88,9 @@ sub _start ($self, $job) {
     $run{start} = $run{since} = Time::HiRes::time();
     my $pid = fork // die "fork: $!";
     if (!$pid) {
-        local @SIG{qw(INT TERM HUP)} = map { ($SIG{$_} // '') eq 'IGNORE' ? 'IGNORE' : 'DEFAULT' } qw(INT TERM HUP);
-        open STDIN,  '<',  '/dev/null';
-        open STDOUT, '>',  $run{output};
+        local @SIG{ qw(INT TERM HUP) } = map { ($SIG{$_} // '') eq 'IGNORE' ? 'IGNORE' : 'DEFAULT' } qw(INT TERM HUP);
+        open STDIN, '<', '/dev/null';
+        open STDOUT, '>', $run{output};
         open STDERR, '>&', \*STDOUT;
         $ENV{PERL5LIB} = $library;
         exec $^X, @include, @options, '--', $job->{test} or POSIX::_exit(127);
@@ -110,7 +110,7 @@ sub _look_at ($self, $pid) {
             status  => $status,
             cpu     => $after[0] + $after[1] - $before[0] - $before[1],
             elapsed => Time::HiRes::time() - $run->{start},
-            $run->%{qw(output report)},
+            $run->%{ qw(output report) },
         });
         File::Path::remove_tree(glob quotemeta($run->{prefix}) . '.*');
         return;
@@ -118,8 +118,9 @@ sub _look_at ($self, $pid) {
     # A mutant may have taken what the test itself waits for, such as the text in a pipe
     my $now     = -s $run->{report} or return;
     my $silence = Time::HiRes::time() - $run->{since};
-    if ($now != $run->{written}) { $run->@{qw(written since)} = ($now, Time::HiRes::time()) }
-    elsif ($silence > $self->{patience}) {
+    if ($now != $run->{written}) {
+        $run->@{ qw(written since) } = ($now, Time::HiRes::time())
+    } elsif ($silence > $self->{patience}) {
         my $longest = read_report($run->{report})->{longest} // return;
         kill KILL => $pid if $silence > $longest;
     }
@@ -129,7 +130,7 @@ sub _look_at ($self, $pid) {
 # test that is waiting for a mutant ends the mutant then.
 sub _stop ($self, $signal) {
     my @left = keys $self->{running}->%*;
-    for ([$signal, 3], [$signal, 0.2], ['KILL', 5]) {
+    for ([ $signal, 3 ], [ $signal, 0.2 ], [ 'KILL', 5 ]) {
         my ($name, $seconds) = @$_;
         kill $name => @left;
         for (1 .. 20 * $seconds) {
@@ -140,6 +141,7 @@ sub _stop ($self, $signal) {
 }
 
 1;
+
 __END__
 
 =encoding utf-8

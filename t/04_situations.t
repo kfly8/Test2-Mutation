@@ -12,11 +12,13 @@ my sub mutants ($module, $test) {
 
 subtest 'mutants that do not end' => sub {
     is mutants('sub f ($n) { my $i = 0; until ($i == $n) { $i += 1 } return $i }', 'use My; is My::f(3), 3;'), [
-        '2:24 until -> never until killed', '2:34 == -> != killed', '2:46 += -> -= timeout',
+        '2:24 until -> never until killed',
+        '2:34 == -> != killed',
+        '2:46 += -> -= timeout',
     ], 'an infinite loop';
     is mutants('sub f ($wait) { if ($wait) { exec "sleep", 60 } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless timeout'], 'another program';
-    is mutants('sub f ($wait) { if ($wait) { fork or sleep 2; exit 1 } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless killed', '2:34 or -> and not reached'],
-        'it ends, but a process that it has started does not';
+    is mutants('sub f ($wait) { if ($wait) { fork or sleep 2; exit 1 } return 1 }', 'use My; is My::f(0), 1;'), [ '2:16 if -> unless killed', '2:34 or -> and not reached' ],
+       'it ends, but a process that it has started does not';
     is mutants('sub f ($wait) { if ($wait) { sleep 60 } return 1 }', 'use My; is My::f(0), 1;'), ['2:16 if -> unless timeout'], 'a long sleep';
 };
 
@@ -74,7 +76,7 @@ waitpid $pid, 0;
 is $? >> 8, 3;
 PERL
 
-    my $marker = File::Temp->new;
+    my $marker         = File::Temp->new;
     local $ENV{MARKER} = $marker->filename;
     is mutants('sub f ($wait) { if ($wait) { system $^X, "-e", q{sleep 2; open my $out, ">>", shift; print $out "late"}, $ENV{MARKER} } return 1 }',
         'use My; is My::f(0), 1;'), ['2:16 if -> unless timeout'], 'a program that the mutant waits for';
@@ -115,11 +117,11 @@ PERL
                 PERL
         };
         my $module = 'sub f ($n) { return $n + 1 }';
-        is mutants($module, $test->('$$new = 3 if $got != 2')), ['2:23 + -> - killed'],   "a callback that fails, $when";
-        is mutants($module, $test->('')),                       ['2:23 + -> - survived'], "one that does not, $when";
-        is mutants($module, $test->('$$new = 3 if $calls++')),  ['2:23 + -> - survived'], "it is called once, $when";
+        is mutants($module, $test->('$$new = 3 if $got != 2')), ['2:23 + -> - killed'], "a callback that fails, $when";
+        is mutants($module, $test->('')), ['2:23 + -> - survived'], "one that does not, $when";
+        is mutants($module, $test->('$$new = 3 if $calls++')), ['2:23 + -> - survived'], "it is called once, $when";
         is mutants($module, $test->('$$new = 3 if $got != 2', 'test2_stack->top->set_no_ending(1);')), ['2:23 + -> - survived'],
-            "it is not called without an ending, $when";
+           "it is not called without an ending, $when";
     }
 };
 
@@ -130,21 +132,21 @@ subtest 'where the test is when a mutant starts' => sub {
     for my $status (sort keys %body) {
         my $check = $body{$status} =~ s/ok (.*);/ok($1);/r;
         my %test  = (
-            'a subtest of Test2'     => "use My; subtest one => sub { subtest two => sub { $check }; ok 1 }; ok 1;",
-            'a streamed subtest'     => "use My; use Test2::Tools::Subtest qw(subtest_streamed); subtest_streamed one => sub { $check }; ok 1;",
-            'one that cannot fork'   => "use My; use Test2::API qw(run_subtest); run_subtest('one', sub { $check }, { no_fork => 1 }); ok 1;",
-            'intercept'              => "use My; my \$events = intercept { $check }; is \$events->state->{failed}, 0; ok 1;",
-            'describe and it'        => "use My; use Test2::Tools::Spec; describe one => sub { before_each b => sub { My::f(1) }; it two => sub { $check }; it three => sub { ok 1 } };",
+            'a subtest of Test2'      => "use My; subtest one => sub { subtest two => sub { $check }; ok 1 }; ok 1;",
+            'a streamed subtest'      => "use My; use Test2::Tools::Subtest qw(subtest_streamed); subtest_streamed one => sub { $check }; ok 1;",
+            'one that cannot fork'    => "use My; use Test2::API qw(run_subtest); run_subtest('one', sub { $check }, { no_fork => 1 }); ok 1;",
+            'intercept'               => "use My; my \$events = intercept { $check }; is \$events->state->{failed}, 0; ok 1;",
+            'describe and it'         => "use My; use Test2::Tools::Spec; describe one => sub { before_each b => sub { My::f(1) }; it two => sub { $check }; it three => sub { ok 1 } };",
             'an asynchronous subtest' => "use My; use Test2::Tools::AsyncSubtest; my \$one = async_subtest('one'); \$one->run(sub { $check }); \$one->finish; ok 1;",
-            'Test2::IPC'             => "use Test2::IPC; use My; subtest one => sub { $check }; ok 1;",
-            'todo'                   => "use My; my \$todo = todo 'later'; ok 0; undef \$todo; subtest one => sub { $check };",
+            'Test2::IPC'              => "use Test2::IPC; use My; subtest one => sub { $check }; ok 1;",
+            'todo'                    => "use My; my \$todo = todo 'later'; ok 0; undef \$todo; subtest one => sub { $check };",
         );
         is mutants($module, $test{$_}), ["2:23 + -> - $status"], "$status in $_" for sort keys %test;
 
         my $more = sub ($code) { statuses(mutate('lib/My.pm' => "package My; use v5.38;\n$module\n1;\n", 't/my.t' => "use v5.38; use Test::More; use My;\n$code\ndone_testing;\n")) };
         is $more->("subtest one => sub { subtest two => sub { $check }; ok 1 }; ok 1;"), ["2:23 + -> - $status"], "$status in a subtest of Test::More";
-        is $more->("subtest one => sub { plan tests => 1; $check }; ok 1;"),             ["2:23 + -> - $status"], "$status in one with a plan";
-        is $more->("$check ok 1;"),                                                      ["2:23 + -> - $status"], "$status outside of any";
+        is $more->("subtest one => sub { plan tests => 1; $check }; ok 1;"), ["2:23 + -> - $status"], "$status in one with a plan";
+        is $more->("$check ok 1;"), ["2:23 + -> - $status"], "$status outside of any";
     }
     is mutants($module, <<'PERL'), ['2:23 + -> - survived'], 'the test sees the real number';
 use My;
@@ -187,7 +189,7 @@ subtest 'when the module is loaded' => sub {
     is mutants($module, 'require "./lib/My.pm"; is My::f(1), 2;'), ['2:23 + -> - killed'], 'by its path';
     is mutants($module, 'ok 1; subtest late => sub { require My; is My::f(1), 2 };'), ['2:23 + -> - killed'], 'while the test runs';
     is mutants($module, 'is [require My], [1]; is [require My], [1]; is My::f(1), 2;'), ['2:23 + -> - killed'], 'and what "require" returns'
-        if $] >= 5.040;    # Perl 5.38 returns what a hook returns, too
+            if $] >= 5.040;    # Perl 5.38 returns what a hook returns, too
     is mutants($module, 'eval q{use My; 1} or die; is My::f(1), 2;'), ['2:23 + -> - killed'], 'in a string eval';
     is mutants("$module\nour \$three = f(2);", 'use My; is $My::three, 3;'), ['2:23 + -> - not reached'], 'what only runs meanwhile is not changed';
     is mutants("no warnings 'redefine'; $module", 'use My; is My::f(1), 2; delete $INC{"My.pm"}; require My; My::f(1);'), ['2:47 + -> - killed'], 'twice';
@@ -268,15 +270,15 @@ my $count = 0;
 ok My::f(bless([], 'Number'), 1);
 is $count, 1, 'compared only once';
 PERL
-    is mutants('no warnings; sub f ($x) { return $x < 1 }', 'use My; ok My::f(undef);'), ['2:36 < -> <= survived', '2:36 < -> >= killed'], 'undef';
-    is mutants('sub f ($x) { return $x < 1 }', 'use My; like warning { My::f("a") }, qr/numeric/; '), ['2:23 < -> <= survived', '2:23 < -> >= survived'], 'one warning, not three';
+    is mutants('no warnings; sub f ($x) { return $x < 1 }', 'use My; ok My::f(undef);'), [ '2:36 < -> <= survived', '2:36 < -> >= killed' ], 'undef';
+    is mutants('sub f ($x) { return $x < 1 }', 'use My; like warning { My::f("a") }, qr/numeric/; '), [ '2:23 < -> <= survived', '2:23 < -> >= survived' ], 'one warning, not three';
 };
 
 subtest 'other modules of the same name' => sub {
     my $result = mutate(
-        'lib/My.pm'    => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
-        't/lib/My.pm'  => "package My; use v5.38;\nsub f (\$n) { return \$n * 2 }\n1;\n",
-        't/mock.t'     => "use lib 't/lib'; use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
+        'lib/My.pm'   => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
+        't/lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n * 2 }\n1;\n",
+        't/mock.t'    => "use lib 't/lib'; use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
     );
     is statuses($result), [], 'the mock is not changed';
     is $result->{unused}, ['lib/My.pm'], 'and the real one is not loaded';
@@ -287,7 +289,7 @@ subtest 'two files of the same name' => sub {
         'lib/My.pm'   => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
         't/lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n * 2 }\n1;\n",
         't/my.t'      => "use Test2::V0; use My; is My::f(1), 2; done_testing;\n",
-        { include => ['lib', 't/lib'], files => ['lib/My.pm', 't/lib/My.pm'] },
+        { include => [ 'lib', 't/lib' ], files => [ 'lib/My.pm', 't/lib/My.pm' ] },
     );
     is statuses($result), ['2:23 + -> - killed'], 'the one that is loaded';
     is $result->{unused}, ['t/lib/My.pm'], 'and the other one';
@@ -298,7 +300,7 @@ subtest 'a mutant that spoils the test' => sub {
         'lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n + 1 }\n1;\n",
         't/my.t'    => "use Test2::V0; use My;\nopen my \$out, '>', 'file' or die; close \$out;\nMy::f(1);\nok -f 'file';\nunlink 'file';\ndone_testing;\n",
     );
-    is [map { "$_->{test}: $_->{reason}" } $result->{broken}->@*], ['t/my.t: it fails when Test2::Mutation watches it'], 'it is not used';
+    is [ map { "$_->{test}: $_->{reason}" } $result->{broken}->@* ], ['t/my.t: it fails when Test2::Mutation watches it'], 'it is not used';
     is $result->{mutants}, [], 'and says nothing about the mutants';
     is $result->{unused}, [], 'but it has loaded the file';
 };
@@ -314,14 +316,14 @@ subtest 'several files' => sub {
         't/output.t'    => "use lib 'lib'; use Test2::API (); use First; print \"1..1\\nok 1\\n\";\n",
         't/plain.t'     => "use lib 'lib'; use First; print \"1..1\\nok 1\\n\";\n",
     );
-    is [map { "$_->{path}:$_->{line} $_->{text} -> $_->{replacement} $_->{status}" } $result->{mutants}->@*], [
+    is [ map { "$_->{path}:$_->{line} $_->{text} -> $_->{replacement} $_->{status}" } $result->{mutants}->@* ], [
         'lib/First.pm:2 > -> >= killed',
         'lib/First.pm:2 > -> <= killed',
         'lib/First.pm:2 && -> || killed',
         'lib/Second.pm:2 * -> / killed',
     ], 'one test is enough to notice';
-    is [map { $_->{test} } $result->{mutants}->@[0, 3]], ['t/b.t', 't/a.t'], 'the test that does';
-    is [map { "$_->{test}: $_->{reason}" } $result->{broken}->@*], [
+    is [ map { $_->{test} } $result->{mutants}->@[ 0, 3 ] ], [ 't/b.t', 't/a.t' ], 'the test that does';
+    is [ map { "$_->{test}: $_->{reason}" } $result->{broken}->@* ], [
         't/broken.t: it fails without any mutation',
         't/output.t: it does not use Test2 or Test::More, so its failures cannot be seen',
         't/plain.t: it does not use Test2 or Test::More, so its failures cannot be seen',
@@ -340,12 +342,12 @@ subtest 'a caller that changes how files are read and written' => sub {
 };
 
 subtest 'unusual names' => sub {
-    my @files = ('lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
-    my $test  = "use Test2::V0; use My; ok My::f(1); done_testing;\n";
-    my $expected = ['2:23 >= -> > killed', '2:23 >= -> < killed'];
+    my @files    = ('lib/My.pm' => "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
+    my $test     = "use Test2::V0; use My; ok My::f(1); done_testing;\n";
+    my $expected = [ '2:23 >= -> > killed', '2:23 >= -> < killed' ];
     is statuses(mutate(@files, '-e die.t' => $test, { tests => ['-e die.t'] })), $expected, 'a test that looks like an option';
 
-    my $directory = File::Temp->newdir;
+    my $directory      = File::Temp->newdir;
     local $ENV{TMPDIR} = "$directory/one, two";
     mkdir $ENV{TMPDIR} or die $!;
     is statuses(mutate(@files, 't/my.t' => $test)), $expected, 'a directory for temporary files with a comma';
