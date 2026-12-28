@@ -17,7 +17,7 @@ my sub command ($directory, @arguments) {
     my $temporary = File::Temp->newdir;
     my $pid = fork // die $!;
     if (!$pid) {
-        chdir "$home/$directory" or die $!;
+        chdir($directory =~ m{\A/} ? $directory : "$home/$directory") or die $!;
         $ENV{PERL5LIB} = join ':', @inc;
         open STDOUT, '>', "$temporary/output" or die $!;
         open STDERR, '>', "$temporary/errors" or die $!;
@@ -77,6 +77,37 @@ subtest '--in-diff' => sub {
 my sub write_file ($path, $content) { open my $out, '>', $path or die "$path: $!"; print $out $content; close $out or die $! }
 
 my sub wait_until ($seconds, $is_done) { for (1 .. 20 * $seconds) { return 1 if $is_done->(); select undef, undef, undef, 0.05 } return 0 }
+
+subtest 'a test that cannot be used' => sub {
+    my sub errors ($test) {
+        my $project = File::Temp->newdir;
+        mkdir "$project/$_" or die $! for qw(lib t);
+        write_file("$project/lib/My.pm", "package My; use v5.38;\nsub f (\$n) { return \$n >= 1 }\n1;\n");
+        write_file("$project/t/my.t", "use Test2::V0; use My;\n$test");
+        my (undef, $errors, $status) = command("$project");
+        is $status, 2, 'the exit status tells it';
+        return $errors;
+    }
+
+    my $many = "ok 1, 'passed' for 1 .. 30;\n";
+    is errors("todo later => sub { ok 0, 'known' };\n${many}subtest first => sub {\n${many}ok My::f(0), 'wrong';\n$many};\n${many}done_testing;\n"), <<~'TEXT', 'the failure, and not what has passed';
+
+        t/my.t: it fails without any mutation
+            not ok 32 - first {
+                not ok 31 - wrong
+                # Failed test 'wrong'
+                # at t/my.t line 6.
+            # Failed test 'first'
+            # at t/my.t line 8.
+        TEXT
+
+    like errors("$many die 'ok.txt is missing';\n"), qr/^    ok\.txt is missing at t\/my\.t line 3\.$/m, 'why it has died';
+
+    my $errors = errors("ok 0, \"wrong \$_ # TODO list\" for 1 .. 30;\ndone_testing;\n");
+    like $errors, qr/without any mutation\n    not ok 1 - wrong 1 \\# TODO list\n/, 'the first one of many failures';
+    like $errors, qr/\n    \.\.\.\n\z/, 'and that there are more';
+    unlike $errors, qr/wrong 30/, 'but not all';
+};
 
 # A distribution with these tests, which sleep when the condition is true, and first write their process and its parent
 my sub waiting_project ($is_waiting, $before, @tests) {

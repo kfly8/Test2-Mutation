@@ -46,12 +46,21 @@ for my $mutant ($result->{mutants}->@*) {
 say "$_: no test loads it\n" for $result->{unused}->@*;
 print Test2::Mutation->format_summary($result->{mutants});
 for my $broken ($result->{broken}->@*) {
-    my @lines = split /^/, $broken->{output};
-    splice @lines, 0, -10 if @lines > 10;
-    print STDERR "\n$broken->{test}: $broken->{reason}\n", map { "    $_" } @lines;
+    print STDERR "\n$broken->{test}: $broken->{reason}\n", map { "    $_" } failure_lines($broken->{output});
 }
 
 exit($result->{broken}->@* ? 2 : $result->{unused}->@* || (grep { $_->{status} !~ /\A(?:killed|timeout)\z/ } $result->{mutants}->@*) ? 1 : 0);
+
+# The lines that tell why a test fails: not what has passed, and from the first failure on. Without one, such as
+# when the test has died, the last lines tell it.
+sub failure_lines ($output) {
+    my $limit = 20;
+    my @lines = grep { !/^\s*(?:$|ok \d|1\.\.\d+\s*$|\}\s*$|# Seeded srand )/ } split /^/, $output;
+    my ($first) = grep { $lines[$_] =~ /^\s*not ok \d(?!.*(?<!\\)# TODO\b)/ } keys @lines;
+    splice @lines, 0, $first // (@lines > $limit ? @lines - $limit : 0);
+    splice @lines, $limit, @lines, "...\n" if @lines > $limit;
+    return @lines;
+}
 
 sub read_diff ($path) {
     my $in = \*STDIN;
