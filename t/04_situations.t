@@ -184,6 +184,8 @@ subtest 'when the module is loaded' => sub {
     my $module = 'sub f ($n) { return $n + 1 }';
     is mutants($module, 'require "./lib/My.pm"; is My::f(1), 2;'), ['2:23 + -> - killed'], 'by its path';
     is mutants($module, 'ok 1; subtest late => sub { require My; is My::f(1), 2 };'), ['2:23 + -> - killed'], 'while the test runs';
+    is mutants($module, 'is [require My], [1]; is [require My], [1]; is My::f(1), 2;'), ['2:23 + -> - killed'], 'and what "require" returns'
+        if $] >= 5.040;    # Perl 5.38 returns what a hook returns, too
     is mutants($module, 'eval q{use My; 1} or die; is My::f(1), 2;'), ['2:23 + -> - killed'], 'in a string eval';
     is mutants("$module\nour \$three = f(2);", 'use My; is $My::three, 3;'), ['2:23 + -> - not reached'], 'what only runs meanwhile is not changed';
     is mutants("no warnings 'redefine'; $module", 'use My; is My::f(1), 2; delete $INC{"My.pm"}; require My; My::f(1);'), ['2:47 + -> - killed'], 'twice';

@@ -75,15 +75,20 @@ sub _report (@values) {
 sub _watch_require () {
     my $previous = ${^HOOK}{require__before};
     my $recording = 0;
+    # When the hook returns no code, perl leaves the name of the file in the list that "require" returns. Perl 5.38 also
+    # leaves the code there.
+    my $nothing = sub { };
     ${^HOOK}{require__before} = sub {
         my $after = $previous ? $previous->($_[0]) : undef;
+        no warnings 'experimental::builtin';    # with Perl 5.38
+        $after = $nothing if (builtin::reftype($after) // '') ne 'CODE';
         my $name  = $_[0];
         return $after if exists $INC{$name};
         if ($name eq 'Test2/API.pm') {
             my $next = $after;
             $after = sub {
                 ($mutant ? _watch_failures() : _watch_subtests()) if $INC{$name};
-                $next->(@_) if ref $next eq 'CODE';
+                $next->(@_);
             };
         }
         return $after if $recording || $mutant;
@@ -98,7 +103,7 @@ sub _watch_require () {
             my $operators = B::SourceMap->stop;
             $recording = 0;
             _aim_all($from, \@addresses, $operators);
-            $after->(@_) if ref $after eq 'CODE';
+            $after->(@_);
         };
     };
 }
