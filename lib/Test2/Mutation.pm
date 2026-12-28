@@ -413,6 +413,8 @@ This module is experimental. Its output and its methods may change.
 
 =item * When a subtest depends on an earlier one, C<--exact> is needed.
 
+=item * A test that checks how long something really takes may fail, because the mutants run in the meantime. Replace the clock in it.
+
 =back
 
 =head1 METHODS
