@@ -1,0 +1,11 @@
+- id: test2-mutation
+  name: test2-mutation
+  description: Runs mutation testing on the lines that a push changes, requires test2-mutation in PATH
+  entry: hooks/test2-mutation.sh
+  language: script
+  types: [perl]
+  files: '^lib/.*\.pm$'
+  stages: [pre-push]
+  require_serial: true
+  verbose: true
+  minimum_pre_commit_version: '3.2.0'
