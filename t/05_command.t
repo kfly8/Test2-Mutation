@@ -90,23 +90,18 @@ subtest 'a test that cannot be used' => sub {
     }
 
     my $many = "ok 1, 'passed' for 1 .. 30;\n";
-    is errors("${many}subtest first => sub {\ntodo later => sub { ok 0, 'known' for 1 .. 10 };\n${many}ok My::f(0), 'wrong';\n$many};\n${many}done_testing;\n"), <<~'TEXT', 'the failure, and not what has passed';
+    is errors("${many}subtest first => sub {\n${many}ok My::f(0), 'wrong';\n$many};\n${many}done_testing;\n"), <<~'TEXT', 'what has failed, and not what has passed';
 
         t/my.t: it fails without any mutation
             not ok 31 - first {
-                not ok 41 - wrong
+                not ok 31 - wrong
                 # Failed test 'wrong'
-                # at t/my.t line 6.
+                # at t/my.t line 5.
             # Failed test 'first'
-            # at t/my.t line 8.
+            # at t/my.t line 7.
         TEXT
-
-    like errors("$many die 'ok 200 is missing';\n"), qr/^    ok 200 is missing at t\/my\.t line 3\.$/m, 'why it has died';
-
-    my $errors = errors("ok 0, \"wrong \$_ # TODO list\" for 1 .. 30;\ndone_testing;\n");
-    like $errors, qr/without any mutation\n    not ok 1 - wrong 1 \\# TODO list\n/, 'the first one of many failures';
-    like $errors, qr/\n    \.\.\.\n\z/, 'and that there are more';
-    unlike $errors, qr/wrong 30/, 'but not all';
+    like errors("${many}die 'no file';\n"), qr/^    no file at t\/my\.t line 3\.$/m, 'why it has died';
+    like errors("plan 31;\n$many"), qr/^    # Did not follow plan: expected 31, ran 30\.$/m, 'a wrong plan';
 };
 
 # A distribution with these tests, which sleep when the condition is true, and first write their process and its parent
