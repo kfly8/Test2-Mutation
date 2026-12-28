@@ -1,7 +1,7 @@
 #!/bin/sh
 # test2-mutation.sh [--strict] [options of test2-mutation] files
 #
-# Run by pre-commit, see docs/pre-commit.md
+# Run by prek or pre-commit, see docs/pre-commit.md
 set -e
 
 strict=no
