@@ -33,7 +33,7 @@ my %assignments = (
     (map { my $text = $_; ("$text=" => [map { ["$_->[0]=", $_->[1]] } $arithmetic{$text}->@*]) } keys %arithmetic),
     '&&=' => [['||=', 'orassign']],
     '||=' => [['&&=', 'andassign']],
-    '//=' => [['||=', 'orassign']],
+    '//=' => [['&&=', 'andassign']],
 );
 
 # Perl compiles "!$x && $y" to an "or", so the other op depends on the op and not on the text
@@ -49,7 +49,7 @@ my %conditions = (
     'for'    => ['never for',   'never'],
 );
 
-my %plain = (%comparisons, %arithmetic, %assignments, '//' => [['||', 'or']]);
+my %plain = (%comparisons, %arithmetic, %assignments, '//' => [['&&', 'and']]);
 
 # Returns the mutations of an operator of B::SourceMap: { text => '||', op => 'or' }
 sub mutations_of ($operator) {
@@ -68,8 +68,11 @@ my %is_kept_at = (
     '&&'  => { '&&'  => 'start', '//' => 'end', '^^' => 'end' },
     'and' => { 'and' => 'start', 'xor' => 'end' },
 );
-# An "or" that becomes an "and" would take a part of these from its left
-my %is_loose = ('||' => { map { $_ => 1 } '||', '//', '^^' }, 'or' => { map { $_ => 1 } 'or', 'xor' });
+# An "or" or "//" that becomes an "and" would take a part of these from its left
+my %is_loose = (
+    (map { $_ => { map { $_ => 1 } '||', '//', '^^' } } '||', '//'),
+    'or' => { map { $_ => 1 } 'or', 'xor' },
+);
 
 # Where a mutation needs parentheses, as [line, column, end_line, end_column]: around a condition, or around operands
 # that the new operator would lose, as it binds in another way than the old one. Returns an empty list when this is not

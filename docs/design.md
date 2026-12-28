@@ -100,6 +100,13 @@ mutant: whether it was taken, and whether it was noticed. A mutant that any test
   is the one of another program.
 - `_exit` ends it, without the destructors: the parent still uses what they would remove.
 
+## Which changes are made
+
+A change is only useful when a survivor tells something. `//` once became `||`, and in 18 modules 76 of 83 of these
+survived, against 4% of all others: the two only differ for a defined value that is false, and most defaults are like
+`$name // ''`. As `&&` only 3 survive, and each is a default that no test looks at. The price is that nothing asks for a test
+with 0 in `$limit // 10`. StrykerJS does the same with `??`.
+
 ## What is shown
 
 A mutant is another op, but it is shown as a change of the source. The `+` line has to do what the mutant does, so a new
