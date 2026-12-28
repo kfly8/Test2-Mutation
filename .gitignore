@@ -32,3 +32,4 @@ MYMETA.*
 lib/Test2/Mutation/Worker.c
 
 cpanfile.snapshot
+/.camello-cache/

@@ -136,26 +136,28 @@ sub run ($self) {
     my $look_at = sub ($test, $outcome, $result, $run) {
         if ($run->{status}) {
             my $broken = $give_up->($test, $is_failing, _read_file($run->{output}));
-            $pool->add_next(sub { return { test => $test, done => sub ($run) {
+            my $done   = sub ($run) {
                 $broken->@{qw(reason output)} = ('it fails without any mutation', _read_file($run->{output})) if $run->{status};
-            } } });
+            };
+            $pool->add_next(sub { return { test => $test, done => $done } });
         }
         elsif ($result->{error})    { $give_up->($test, $result->{error}, _read_file($run->{output})) }
         elsif ($outcome eq 'tried') { $add->($test, $result) }
         else                        { ($recorded{$test}, $times{$test}) = ($result, [$run->@{qw(cpu elapsed)}]) }
     };
     for my $test ($self->{tests}->@*) {
+        my $done = sub ($result, $run) {
+            # Without a recorder there was no mutant to start
+            my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : $self->{exact} ? 'recorded' : 'tried');
+            $outcome = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($run->{status} || $result->{error});
+            $run->{status} = 0 if $outcome eq 'later';    # it was left in the middle
+            return $look_at->($test, $outcome, $result, $run) if $outcome ne 'failed';
+            # The test may not like to go on in another process
+            $pool->add_next(sub { return $watched->($test, [['record']], sub (@values) { $look_at->($test, 'recorded', @values) }) });
+        };
         $pool->add(sub {
             my @configuration = (@limits, $self->{exact} ? ['record'] : ['split', QUICK, $self->{jobs} > 1 ? MOST : ()], map { ['known', $_] } $known->());
-            return $watched->($test, \@configuration, sub ($result, $run) {
-                # Without a recorder there was no mutant to start
-                my $outcome = $result->{outcome} // ($result->{recorder} ? 'failed' : $self->{exact} ? 'recorded' : 'tried');
-                $outcome = 'failed' if $result->{recorder} && $outcome eq 'tried' && ($run->{status} || $result->{error});
-                $run->{status} = 0 if $outcome eq 'later';    # it was left in the middle
-                return $look_at->($test, $outcome, $result, $run) if $outcome ne 'failed';
-                # The test may not like to go on in another process
-                $pool->add_next(sub { return $watched->($test, [['record']], sub (@values) { $look_at->($test, 'recorded', @values) }) });
-            });
+            return $watched->($test, \@configuration, $done);
         });
     }
     $pool->run;

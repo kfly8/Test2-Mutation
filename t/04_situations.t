@@ -102,16 +102,18 @@ PERL
     # Test2 only looks after the end of the process that has made the first assertion
     for my $first ('', "ok 1, 'the first';") {
         my $when = $first ? 'after an assertion' : 'before any assertion';
-        my $test = sub ($callback, $more = '') { <<~PERL };
-            use My;
-            use Test2::API qw(test2_add_callback_exit test2_stack);
-            $first
-            my \$got   = My::f(1);
-            my \$calls = 0;
-            test2_add_callback_exit(sub (\$context, \$real, \$new) { $callback });
-            $more
-            ok 1;
-            PERL
+        my $test = sub ($callback, $more = '') {
+            return <<~PERL;
+                use My;
+                use Test2::API qw(test2_add_callback_exit test2_stack);
+                $first
+                my \$got   = My::f(1);
+                my \$calls = 0;
+                test2_add_callback_exit(sub (\$context, \$real, \$new) { $callback });
+                $more
+                ok 1;
+                PERL
+        };
         my $module = 'sub f ($n) { return $n + 1 }';
         is mutants($module, $test->('$$new = 3 if $got != 2')), ['2:23 + -> - killed'],   "a callback that fails, $when";
         is mutants($module, $test->('')),                       ['2:23 + -> - survived'], "one that does not, $when";
