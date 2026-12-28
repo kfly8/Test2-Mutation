@@ -1,0 +1,10 @@
+# Formats and lints the Perl code of a commit, like format.yml. To use it: pre-commit install
+repos:
+  # The version of Camello in format.yml, with hooks, until a release of motemen/Camello has them
+  - repo: https://github.com/kfly8/Camello
+    rev: 2337089ed075288e9b959e2aa6cc5c3a2aa8cbcb # v0.2.5-hooks
+    hooks:
+      - id: camello-format
+        files: &perl '\.(pl|pm|t)$|^script/'
+      - id: camello-check
+        files: *perl
