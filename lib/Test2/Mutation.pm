@@ -292,6 +292,8 @@ tell you this.
 It makes a small change to your code, and runs your tests. The changed code is called a I<mutant>. When a test fails, the
 mutant is I<killed>. When all tests pass, it has I<survived>, and you know what your tests miss.
 
+Test2::Mutation works with tests that use L<Test::More> or L<Test2::V0>, and never modifies your files.
+
 For example, here is a module:
 
     package Price;
@@ -326,8 +328,6 @@ No test has an order of exactly 5000, so none fails when C<< >= >> is replaced w
 
     is Price::shipping(5000), 0, 'free from 5000 on';
 
-It works with tests that use L<Test::More> or L<Test2::V0>, and never modifies your files.
-
 =head1 HOW IT WORKS
 
 Most tools run your tests from the start for every mutant. Test2::Mutation forks in the middle of a test instead:
@@ -357,7 +357,7 @@ This is the time for the tests of some well-known distributions, alone and with 
 
 =for html <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time for the tests alone, and with all mutants, by distribution" width="760"></a></p>
 
-The next one compares it with other tools, one mutant at a time. All of them get the same small library for dates, in Perl
+This table compares it with other tools, one mutant at a time. All of them get the same small library for dates, in Perl
 or in JavaScript, with the same tests:
 
                                  Tests alone   Mutants   Killed   Time
@@ -366,11 +366,9 @@ or in JavaScript, with the same tests:
     Devel::Mutator 0.03          0.08 s        104       97%      16 s
     App::Test::Generator 0.57    0.08 s        90        96%      20 s
 
-StrykerJS only makes the kinds of mutations that Test2::Mutation has, too. The last two also wait for mutants that never
-end, 50 and 110 seconds, which are not included.
-
-The table is from GitHub Actions, in December 2026. The latest results are on
-L<https://github.com/kfly8/Test2-Mutation/tree/benchmark>.
+StrykerJS is set to make only the kinds of mutations that Test2::Mutation has. The times do not include waiting for mutants
+that never end: 50 seconds for Devel::Mutator, and 110 for App::Test::Generator. The table is from GitHub Actions, in
+December 2026. The L<benchmark page|https://github.com/kfly8/Test2-Mutation/tree/benchmark> has the latest results.
 
 =head1 MUTATIONS
 
@@ -383,7 +381,7 @@ These operators and conditions are mutated:
     &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
     //  //=                         ||  and  ||=                     //  to  ||
     if  unless  elsif  ?:           the opposite condition           if  to  unless
-    while  until  for (;;)          the loop ends at once            while ($x)  to  while (($x) and 0)
+    while  until  for (;;)          the loop ends at once            ($x)  to  ($x) and 0
 
 =head1 CAVEATS
 
@@ -408,7 +406,7 @@ This module is experimental. Its output and its methods may change.
 
 =item * C<!>, C<++>, constants and code in a string C<eval> are not mutated.
 
-=item * Nor are operators that a module adds. Next to one that binds like C<||>, a diff may lack parentheses.
+=item * Operators added by other modules are not mutated.
 
 =item * A mutant may do the same as the original code. No test can kill it.
 
@@ -436,11 +434,11 @@ The command L<test2-mutation> uses these.
 
     my $result = $mutation->run;
 
-    $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...], with columns from 0
+    $result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
     $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
     $result->{unused};     # ['lib/Other.pm', ...], the modules that no test loads
 
-L<test2-mutation/OUTPUT> explains each C<status>.
+C<column> starts from 0. L<test2-mutation/OUTPUT> explains each C<status>.
 
 =head1 SEE ALSO
 

@@ -116,6 +116,9 @@ text for the operator is not always enough:
 `B::SourceMap` tells where the operands and the conditions are. When one of these places is not sure, the change is told
 in words: a wrong line would be worse than none.
 
+One case is left. `B::SourceMap` does not know the operators that other modules add. Next to one that binds like `||`, such as
+`\\` of Syntax::Operator::ExistsOr, the `+` line may lack parentheses. The mutant itself is right.
+
 ## Traps
 
 - In `$x && $y || $z` the optimizer lets a false `$x` jump over the `||`. This is only right as long as

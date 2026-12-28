@@ -29,6 +29,8 @@ tell you this.
 It makes a small change to your code, and runs your tests. The changed code is called a _mutant_. When a test fails, the
 mutant is _killed_. When all tests pass, it has _survived_, and you know what your tests miss.
 
+Test2::Mutation works with tests that use [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), and never modifies your files.
+
 For example, here is a module:
 
 ```perl
@@ -71,8 +73,6 @@ No test has an order of exactly 5000, so none fails when `>=` is replaced with `
 is Price::shipping(5000), 0, 'free from 5000 on';
 ```
 
-It works with tests that use [Test::More](https://metacpan.org/pod/Test%3A%3AMore) or [Test2::V0](https://metacpan.org/pod/Test2%3A%3AV0), and never modifies your files.
-
 # HOW IT WORKS
 
 Most tools run your tests from the start for every mutant. Test2::Mutation forks in the middle of a test instead:
@@ -92,7 +92,7 @@ This is the time for the tests of some well-known distributions, alone and with 
     <p><a href="https://github.com/kfly8/Test2-Mutation/tree/benchmark"><img src="https://raw.githubusercontent.com/kfly8/Test2-Mutation/benchmark/speed.svg" alt="The time for the tests alone, and with all mutants, by distribution" width="760"></a></p>
 </div>
 
-The next one compares it with other tools, one mutant at a time. All of them get the same small library for dates, in Perl
+This table compares it with other tools, one mutant at a time. All of them get the same small library for dates, in Perl
 or in JavaScript, with the same tests:
 
 ```
@@ -103,11 +103,9 @@ Devel::Mutator 0.03          0.08 s        104       97%      16 s
 App::Test::Generator 0.57    0.08 s        90        96%      20 s
 ```
 
-StrykerJS only makes the kinds of mutations that Test2::Mutation has, too. The last two also wait for mutants that never
-end, 50 and 110 seconds, which are not included.
-
-The table is from GitHub Actions, in December 2026. The latest results are on
-[https://github.com/kfly8/Test2-Mutation/tree/benchmark](https://github.com/kfly8/Test2-Mutation/tree/benchmark).
+StrykerJS is set to make only the kinds of mutations that Test2::Mutation has. The times do not include waiting for mutants
+that never end: 50 seconds for Devel::Mutator, and 110 for App::Test::Generator. The table is from GitHub Actions, in
+December 2026. The [benchmark page](https://github.com/kfly8/Test2-Mutation/tree/benchmark) has the latest results.
 
 # MUTATIONS
 
@@ -121,7 +119,7 @@ Code                            Mutation                         Example
 &&  ||  and  or  &&=  ||=       the other one                    &&  to  ||
 //  //=                         ||  and  ||=                     //  to  ||
 if  unless  elsif  ?:           the opposite condition           if  to  unless
-while  until  for (;;)          the loop ends at once            while ($x)  to  while (($x) and 0)
+while  until  for (;;)          the loop ends at once            ($x)  to  ($x) and 0
 ```
 
 # CAVEATS
@@ -141,7 +139,7 @@ This module is experimental. Its output and its methods may change.
 - `fork` is required. Windows is not supported.
 - Only code in subs is mutated.
 - `!`, `++`, constants and code in a string `eval` are not mutated.
-- Nor are operators that a module adds. Next to one that binds like `||`, a diff may lack parentheses.
+- Operators added by other modules are not mutated.
 - A mutant may do the same as the original code. No test can kill it.
 - When a subtest depends on an earlier one, `--exact` is needed.
 
@@ -168,12 +166,12 @@ my $mutation = Test2::Mutation->new(
 ```perl
 my $result = $mutation->run;
 
-$result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...], with columns from 0
+$result->{mutants};    # [{ path, line, column, text, replacement, status, test }, ...]
 $result->{broken};     # [{ test, reason, output }, ...], the tests that cannot be used
 $result->{unused};     # ['lib/Other.pm', ...], the modules that no test loads
 ```
 
-["OUTPUT" in test2-mutation](https://metacpan.org/pod/test2-mutation#OUTPUT) explains each `status`.
+`column` starts from 0. ["OUTPUT" in test2-mutation](https://metacpan.org/pod/test2-mutation#OUTPUT) explains each `status`.
 
 # SEE ALSO
 
