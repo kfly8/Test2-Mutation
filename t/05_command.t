@@ -100,6 +100,7 @@ subtest 'a test that cannot be used' => sub {
             # Failed test 'first'
             # at t/my.t line 7.
         TEXT
+    unlike errors("use Test::More ();\nTest::More::subtest(passed => sub { Test::More::ok(1) });\nok 0;\ndone_testing;\n"), qr/passed|ok 1/, 'the same with Test::More';
     like errors("${many}die 'no file';\n"), qr/^    no file at t\/my\.t line 3\.$/m, 'why it has died';
     like errors("plan 31;\n$many"), qr/^    # Did not follow plan: expected 31, ran 30\.$/m, 'a wrong plan';
 };

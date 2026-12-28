@@ -47,7 +47,7 @@ say "$_: no test loads it\n" for $result->{unused}->@*;
 print Test2::Mutation->format_summary($result->{mutants});
 for my $broken ($result->{broken}->@*) {
     # What has passed would hide the reason
-    my @lines = grep { !/^\s*(?:$|ok \d+(?: [-#{]|$)|1\.\.\d+\s*$|\}\s*$|# Seeded srand )/ } split /^/, $broken->{output};
+    my @lines = grep { !/^\s*(?:$|ok \d+(?: [-#{]|$)|1\.\.\d+\s*$|\}\s*$|# (?:Subtest: |Seeded srand ))/ } split /^/, $broken->{output};
     print STDERR "\n$broken->{test}: $broken->{reason}\n", map { "    $_" } @lines;
 }
 
