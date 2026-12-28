@@ -1,5 +1,5 @@
-# Checks the layout and lints the Perl code with Camello. Before a commit, run the same commands without
-# "--check". Format everything again when changing the version
+# Checks the layout and lints the Perl code with Camello. "pre-commit install" does it for each commit, or run the same
+# commands without "--check". Format everything again when changing the version, also in .pre-commit-config.yaml
 # Build.PL is not in the list: Minilla writes it for each release
 name: format
 on:
