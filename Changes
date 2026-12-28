@@ -2,5 +2,7 @@ Revision history for Perl extension Test2-Mutation
 
 {{$NEXT}}
 
+v0.0.1 2026-12-28T00:45:00Z
+
     - First version: runs the tests against mutants made in memory
 
