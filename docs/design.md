@@ -146,6 +146,9 @@ One case is left. `B::SourceMap` does not know the operators that other modules 
   time that the clock is as quick, and some mutants get to an operator 80 times as often as before, and end.
 - A process that the test starts from a mutant has the number of visits of the mutant, but nobody has counted in such
   a process without the change. So it is never taken for a loop that never ends.
+- With a hook of `${^HOOK}{require__before}`, perl may leave what the hook returns in the list that `require` returns. Then
+  `is require My, 1` fails. From Perl 5.40 on, this does not happen when the hook returns code, so it always does. With 5.38
+  such a test cannot be used.
 
 ## How it is checked
 
