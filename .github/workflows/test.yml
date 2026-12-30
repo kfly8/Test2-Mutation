@@ -25,7 +25,14 @@ jobs:
           perl-version: "5.42"
           multi-thread: true
           enable-modules-cache: false
-      - run: cpm install -g --with-all
+      # The latest Caravan, to find problems early
+      - uses: miyagawa/setup-caravan@563ea9c83c0cd6e759cd66c56450db0e18719872 # v1.0.0
+        with:
+          perl-version: system
+          cache: false
+      # caravan install is for a project, and leaves out what Build.PL needs
+      - run: caravan lib install Module::Build::Tiny
+      - run: caravan install
       - run: perl Build.PL
       - run: ./Build
-      - run: ./Build test
+      - run: caravan exec -- prove -b t
