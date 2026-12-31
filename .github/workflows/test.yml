@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   test:
-    uses: kfly8/cpan-workflows/.github/workflows/test.yml@5dda4ecc1a8a75d375f0fa8cbd974ce8cbedc790 # main, for Makefile.PL
+    uses: kfly8/cpan-workflows/.github/workflows/test.yml@68636098802d7d8959acc4725adc94be2a9d4528 # v1.6.0
     with:
       perl: '["5.44", "5.42", "5.40", "5.38"]' # as B::SourceMap
 
