@@ -2,6 +2,8 @@ Revision history for Perl extension Test2-Mutation
 
 {{$NEXT}}
 
+v0.0.5 2026-12-31T00:49:18Z
+
     - Build with ExtUtils::MakeMaker, so that it installs without Module::Build::Tiny
 
 v0.0.4 2026-12-28T07:19:32Z
