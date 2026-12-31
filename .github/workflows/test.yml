@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   test:
-    uses: kfly8/cpan-workflows/.github/workflows/test.yml@52db23f011450c8ba1a51ebbd06564f008a24f22 # v1.5.0
+    uses: kfly8/cpan-workflows/.github/workflows/test.yml@5dda4ecc1a8a75d375f0fa8cbd974ce8cbedc790 # main, for Makefile.PL
     with:
       perl: '["5.44", "5.42", "5.40", "5.38"]' # as B::SourceMap
 
@@ -29,9 +29,7 @@ jobs:
         with:
           perl-version: system
           cache: false
-      # caravan install is for a project, and leaves out what Build.PL needs
-      - run: caravan lib install Module::Build::Tiny
       - run: caravan install
-      - run: perl Build.PL
-      - run: ./Build
+      - run: perl Makefile.PL
+      - run: make
       - run: caravan exec -- prove -b t

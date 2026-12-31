@@ -654,7 +654,7 @@ static OP *pp_point(pTHX) {
     return PL_ppaddr[point->type](aTHX);
 }
 
-MODULE = Test2::Mutation::Worker  PACKAGE = Test2::Mutation::Worker
+MODULE = Test2::Mutation  PACKAGE = Test2::Mutation::Worker
 
 PROTOTYPES: DISABLE
 VERSIONCHECK: DISABLE

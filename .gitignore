@@ -29,7 +29,8 @@ cover_db/
 MYMETA.*
 
 /Test2-Mutation-*
-lib/Test2/Mutation/Worker.c
+/Mutation.c
+/Mutation.bs
 
 cpanfile.snapshot
 /.camello-cache/

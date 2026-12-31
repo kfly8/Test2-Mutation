@@ -10,4 +10,4 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mutation:
-    uses: kfly8/cpan-workflows/.github/workflows/mutation.yml@52db23f011450c8ba1a51ebbd06564f008a24f22 # v1.5.0
+    uses: kfly8/cpan-workflows/.github/workflows/mutation.yml@5dda4ecc1a8a75d375f0fa8cbd974ce8cbedc790 # main, for Makefile.PL
