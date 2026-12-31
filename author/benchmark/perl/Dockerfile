@@ -11,11 +11,11 @@ ADD --checksum=sha256:fb5a2952649faed07373f220b78004a9c6aba387739133740c1770e9b1
 RUN for file in *.tar.gz; do tar -xzf $file; done && rm *.tar.gz && cpanm --notest --quiet --installdeps ./* && rm -rf ~/.cpanm
 
 WORKDIR /tool
-COPY cpanfile META.json Build.PL ./
+COPY cpanfile META.json Makefile.PL Mutation.xs ./
 RUN cpanm --notest --quiet --installdeps . && rm -rf ~/.cpanm
 COPY lib lib
 COPY script script
-RUN perl Build.PL && ./Build && ./Build install
+RUN perl Makefile.PL && make && make install
 
 WORKDIR /calc
 COPY author/benchmark/perl/lib lib
