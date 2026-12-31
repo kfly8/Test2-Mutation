@@ -1,7 +1,7 @@
 # How fast is Test2::Mutation?
 
-GitHub Actions writes this page after each change of [Test2::Mutation](https://github.com/kfly8/Test2-Mutation). The newest results are of [`15bf0a3`](https://github.com/kfly8/Test2-Mutation/commit/15bf0a3e5a2a66e3fd0167f01c87daf858a089a1)
-on 2026-12-28, on a machine with this processor: AMD EPYC 9V74 80-Core Processor.
+GitHub Actions writes this page after each change of [Test2::Mutation](https://github.com/kfly8/Test2-Mutation). The newest results are of [`2ef3d79`](https://github.com/kfly8/Test2-Mutation/commit/2ef3d79c1a0875ac920c9f30837502d162df6d24)
+on 2026-12-31, on a machine with this processor: AMD EPYC 7763 64-Core Processor.
 
 ## Well-known distributions from CPAN
 
@@ -11,10 +11,10 @@ With their own tests. "Tests alone" is one run of `prove -lr t`.
 
 | Distribution | Noticed | Tests alone | `-j 1` | `-j 4` |
 | --- | ---: | ---: | ---: | ---: |
-| Try-Tiny-0.32 | 15 of 15 | 0.55 s | 0.70 s | 0.34 s |
-| HTTP-Date-6.08 | 77 of 95 | 0.35 s | 0.97 s | 0.67 s |
-| URI-5.40 | 794 of 920 | 2.72 s | 16 s | 6.96 s |
-| Moo-2.005005 | 343 of 434 | 3.20 s | 24 s | 12 s |
+| Try-Tiny-0.32 | 15 of 15 | 0.71 s | 0.90 s | 0.47 s |
+| HTTP-Date-6.08 | 77 of 95 | 0.45 s | 1.24 s | 0.88 s |
+| URI-5.40 | 794 of 920 | 3.52 s | 20 s | 9.62 s |
+| Moo-2.005005 | 343 of 434 | 4.09 s | 31 s | 17 s |
 
 ## The same logic in Perl and JavaScript
 
@@ -29,9 +29,9 @@ This is a small library for dates, written twice, function by function, and with
 | --- | ---: | ---: | ---: | ---: |
 | Mutants | 157 | 143 | 104 | 90 |
 | Noticed | 150 (96%) | 137 (96%) | 101 (97%) | 86 (96%) |
-| Tests alone | 0.08 s | 0.32 s | 0.08 s | 0.08 s |
-| One at a time | 1.00 s | 1.65 s | 16 s | 21 s |
-| 4 at a time | 0.62 s | 1.90 s | - | - |
+| Tests alone | 0.10 s | 0.42 s | 0.10 s | 0.10 s |
+| One at a time | 1.19 s | 2.15 s | 21 s | 23 s |
+| 4 at a time | 0.78 s | 2.47 s | - | - |
 | Waiting | - | - | 50 s | 110 s |
 
 Test2::Mutation and StrykerJS change the same operators in the same way: arithmetic, comparisons, `&&`, `||` and assignments.
@@ -48,12 +48,12 @@ Test2::Mutation starts the tests once, and forks where a change first makes a di
 
 | Distribution | Tool | Noticed | Time | Waiting |
 | --- | --- | ---: | ---: | ---: |
-| Try-Tiny-0.32 | Test2::Mutation 0.0.4 | 15 of 15 | 0.70 s | - |
-|  | Devel::Mutator 0.03 | 4 of 11 | 6.48 s | - |
-|  | App::Test::Generator 0.57 | 10 of 15 | 10 s | - |
-| HTTP-Date-6.08 | Test2::Mutation 0.0.4 | 77 of 95 | 0.97 s | - |
-|  | Devel::Mutator 0.03 | 47 of 50 | 18 s | 10 s |
-|  | App::Test::Generator 0.57 | 41 of 53 | 23 s | 20 s |
+| Try-Tiny-0.32 | Test2::Mutation 0.0.4 | 15 of 15 | 0.90 s | - |
+|  | Devel::Mutator 0.03 | 4 of 11 | 8.17 s | - |
+|  | App::Test::Generator 0.57 | 10 of 15 | 14 s | - |
+| HTTP-Date-6.08 | Test2::Mutation 0.0.4 | 77 of 95 | 1.24 s | - |
+|  | Devel::Mutator 0.03 | 47 of 50 | 23 s | 10 s |
+|  | App::Test::Generator 0.57 | 41 of 53 | 29 s | 20 s |
 
 All do one mutant after the other here. They do not change the same things, so the numbers of mutants tell nothing about how good
 a tool is. "Waiting" is for mutants that never end, 10 seconds for each, and not a part of the time in this table.
@@ -66,13 +66,13 @@ ideas of what to change, so the last column has the time for one mutant, one aft
 
 | Tool | Version | Language | Noticed | Tests alone | One at a time | 4 at a time | For each mutant |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Test2::Mutation | 0.0.4 | Perl | 57 of 64 | 0.07 s | 0.30 s | 0.30 s | 5 ms |
-| StrykerJS | 10.2.0 | JavaScript | 113 of 123 | 0.32 s | 1.44 s | 1.61 s | 12 ms |
-| mutmut | 3.10.0 | Python | 83 of 92 | 0.38 s | 4.72 s | 2.53 s | 51 ms |
-| Devel::Mutator | 0.03 | Perl | 33 of 34 | 0.07 s | 4.24 s | - | 125 ms |
-| Infection | 0.35.16 | PHP | 110 of 118 | 0.15 s | 17 s | 6.87 s | 143 ms |
-| App::Test::Generator | 0.57 | Perl | 80 of 87 | 0.07 s | 19 s | - | 219 ms |
-| cosmic-ray | 8.9.0 | Python | 261 of 308 | 0.38 s | 106 s | - | 343 ms |
+| Test2::Mutation | 0.0.4 | Perl | 57 of 64 | 0.09 s | 0.36 s | 0.36 s | 6 ms |
+| StrykerJS | 10.2.0 | JavaScript | 113 of 123 | 0.40 s | 1.83 s | 2.08 s | 15 ms |
+| mutmut | 3.10.0 | Python | 83 of 92 | 0.47 s | 5.47 s | 3.16 s | 60 ms |
+| Devel::Mutator | 0.03 | Perl | 33 of 34 | 0.09 s | 5.45 s | - | 160 ms |
+| Infection | 0.35.16 | PHP | 110 of 118 | 0.20 s | 22 s | 9.27 s | 183 ms |
+| App::Test::Generator | 0.57 | Perl | 80 of 87 | 0.09 s | 20 s | - | 225 ms |
+| cosmic-ray | 8.9.0 | Python | 261 of 308 | 0.47 s | 122 s | - | 398 ms |
 
 "-" is for the tools that cannot do this on their own.
 
@@ -85,6 +85,7 @@ Of Test2::Mutation, with `-j 1` / `-j 4`. The machines are not always the same, 
 
 | Date | Commit | Processor | The small library | Try-Tiny-0.32 | HTTP-Date-6.08 | URI-5.40 | Moo-2.005005 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-12-31 | [`2ef3d79`](https://github.com/kfly8/Test2-Mutation/commit/2ef3d79c1a0875ac920c9f30837502d162df6d24) | AMD EPYC 7763 64-Core Processor | 0.36 s / 0.36 s | 0.90 s / 0.47 s | 1.24 s / 0.88 s | 20 s / 9.62 s | 31 s / 17 s |
 | 2026-12-28 | [`15bf0a3`](https://github.com/kfly8/Test2-Mutation/commit/15bf0a3e5a2a66e3fd0167f01c87daf858a089a1) | AMD EPYC 9V74 80-Core Processor | 0.30 s / 0.30 s | 0.70 s / 0.34 s | 0.97 s / 0.67 s | 16 s / 6.96 s | 24 s / 12 s |
 | 2026-12-28 | [`8831f95`](https://github.com/kfly8/Test2-Mutation/commit/8831f950d6262df98a6603b14726549cfcd25cf5) | AMD EPYC 7763 64-Core Processor | 0.36 s / 0.36 s | 0.88 s / 0.45 s | 1.22 s / 0.86 s | 19 s / 9.43 s | 29 s / 16 s |
 | 2026-12-28 | [`be70975`](https://github.com/kfly8/Test2-Mutation/commit/be7097512eaa96c5500280fb9c4488a4f99c1497) | AMD EPYC 9V45 96-Core Processor | 0.24 s / 0.24 s | 0.56 s / 0.29 s | 0.80 s / 0.56 s | 14 s / 6.24 s | 22 s / 10 s |
@@ -104,7 +105,6 @@ Of Test2::Mutation, with `-j 1` / `-j 4`. The machines are not always the same, 
 | 2026-12-27 | [`398960c`](https://github.com/kfly8/Test2-Mutation/commit/398960c78aee29dcb0b8430eb0f742809aaf105f) | AMD EPYC 9V74 80-Core Processor | 0.29 s / 0.29 s | 0.67 s / 0.34 s | 0.93 s / 0.67 s | 16 s / 6.71 s | 22 s / 11 s |
 | 2026-12-27 | [`17de6d9`](https://github.com/kfly8/Test2-Mutation/commit/17de6d9de421f2a956b463760bd8d6f223cb6f3b) | AMD EPYC 9V45 96-Core Processor | 0.23 s / 0.23 s | 0.56 s / 0.27 s | 0.77 s / 0.56 s | 13 s / 5.46 s | 19 s / 9.43 s |
 | 2026-12-27 | [`e1f51f2`](https://github.com/kfly8/Test2-Mutation/commit/e1f51f23c9cafde41aad1755f6628199313c2dc9) | INTEL(R) XEON(R) PLATINUM 8573C | 0.27 s / 0.28 s | 0.69 s / 0.36 s | 0.97 s / 0.68 s | 16 s / 6.72 s | 23 s / 11 s |
-| 2026-12-27 | [`5745496`](https://github.com/kfly8/Test2-Mutation/commit/5745496db79de5a326eae923b02ff2c95fcefce8) | AMD EPYC 9V45 96-Core Processor | 0.22 s / 0.22 s | 0.49 s / 0.24 s | 0.69 s / 0.49 s | 11 s / 4.72 s | 16 s / 7.87 s |
 
 ## How it is measured
 

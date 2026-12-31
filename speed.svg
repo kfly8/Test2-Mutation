@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="314" viewBox="0 0 760 314" role="img" aria-labelledby="title description">
 <title id="title">How long it takes</title>
-<desc id="description">Try::Tiny: 0.6 s for the tests alone, 0.7 s with 15 mutants; HTTP::Date: 0.4 s for the tests alone, 1.0 s with 95 mutants; URI: 2.7 s for the tests alone, 16.4 s with 920 mutants; Moo: 3.2 s for the tests alone, 24.4 s with 434 mutants</desc>
+<desc id="description">Try::Tiny: 0.7 s for the tests alone, 0.9 s with 15 mutants; HTTP::Date: 0.5 s for the tests alone, 1.2 s with 95 mutants; URI: 3.5 s for the tests alone, 20.2 s with 920 mutants; Moo: 4.1 s for the tests alone, 31.0 s with 434 mutants</desc>
 <style>
 text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #191919 }
 .title { font-size: 17px; font-weight: 600 }
@@ -13,34 +13,34 @@ text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-s
 </style>
 <rect x="0.5" y="0.5" width="759" height="313" rx="8" fill="#fff" stroke="#e7e7e7"/>
 <text class="title" x="24" y="32">How long it takes</text>
-<text class="small" x="24" y="52">Without -j, so only one process at a time. Measured by GitHub Actions on 2026-12-28.</text>
+<text class="small" x="24" y="52">Without -j, so only one process at a time. Measured by GitHub Actions on 2026-12-31.</text>
 <rect class="tests" x="24" y="68" width="12" height="12" rx="2"/>
 <text class="small" x="42" y="78">The tests alone</text>
 <rect class="mutants" x="148" y="68" width="12" height="12" rx="2"/>
 <text class="small" x="166" y="78">Test2::Mutation, with all mutants</text>
 <text class="name" x="24" y="119">Try::Tiny</text>
 <text class="small" x="24" y="136">0.32, 15 mutants</text>
-<path class="tests" d="M200 108 h6.76 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-6.76 z"/>
-<text class="number" x="218.8" y="119">0.6 s</text>
-<path class="mutants" d="M200 124 h9.57 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-9.57 z"/>
-<text class="number" x="221.6" y="135">0.7 s</text>
+<path class="tests" d="M200 108 h6.90 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-6.90 z"/>
+<text class="number" x="218.9" y="119">0.7 s</text>
+<path class="mutants" d="M200 124 h9.77 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-9.77 z"/>
+<text class="number" x="221.8" y="135">0.9 s</text>
 <text class="name" x="24" y="169">HTTP::Date</text>
 <text class="small" x="24" y="186">6.08, 95 mutants</text>
-<path class="tests" d="M200 158 h2.82 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-2.82 z"/>
-<text class="number" x="214.8" y="169">0.4 s</text>
-<path class="mutants" d="M200 174 h14.93 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-14.93 z"/>
-<text class="number" x="226.9" y="185">1.0 s</text>
+<path class="tests" d="M200 158 h2.95 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-2.95 z"/>
+<text class="number" x="215.0" y="169">0.5 s</text>
+<path class="mutants" d="M200 174 h15.06 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-15.06 z"/>
+<text class="number" x="227.1" y="185">1.2 s</text>
 <text class="name" x="24" y="219">URI</text>
 <text class="small" x="24" y="236">5.40, 920 mutants</text>
-<path class="tests" d="M200 208 h48.94 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-48.94 z"/>
-<text class="number" x="260.9" y="219">2.7 s</text>
-<path class="mutants" d="M200 224 h315.63 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-315.63 z"/>
-<text class="number" x="527.6" y="235">16.4 s</text>
+<path class="tests" d="M200 208 h49.97 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-49.97 z"/>
+<text class="number" x="262.0" y="219">3.5 s</text>
+<path class="mutants" d="M200 224 h305.97 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-305.97 z"/>
+<text class="number" x="518.0" y="235">20.2 s</text>
 <text class="name" x="24" y="269">Moo</text>
 <text class="small" x="24" y="286">2.005005, 434 mutants</text>
-<path class="tests" d="M200 258 h58.44 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-58.44 z"/>
-<text class="number" x="270.4" y="269">3.2 s</text>
+<path class="tests" d="M200 258 h58.79 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-58.79 z"/>
+<text class="number" x="270.8" y="269">4.1 s</text>
 <path class="mutants" d="M200 274 h472.00 a4.00 4.00 0 0 1 4.00 4.00 v6.00 a4.00 4.00 0 0 1 -4.00 4.00 h-472.00 z"/>
-<text class="number" x="684.0" y="285">24.4 s</text>
+<text class="number" x="684.0" y="285">31.0 s</text>
 <path class="axis" d="M199.5 102 V294"/>
 </svg>
